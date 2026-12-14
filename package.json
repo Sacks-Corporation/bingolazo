@@ -1,0 +1,41 @@
+{
+  "name": "bingolazo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11"
+  },
+  "workspaces": [
+    "api",
+    "web",
+    "app"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev --workspace @bingolazo/api",
+    "dev:web": "npm run dev --workspace @bingolazo/web",
+    "dev:app": "npm run dev --workspace @bingolazo/app",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.3"
+  },
+  "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.13"
+    }
+  }
+}
