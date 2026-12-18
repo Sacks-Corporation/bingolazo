@@ -1,0 +1,57 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Tipografías del diseño */
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-sans: 'Inter', sans-serif;
+
+  /* Verdes (fieltro) */
+  --color-felt: #1f5c3a;
+  --color-felt-light: #2b4a37;
+  --color-felt-mid: #24452f;
+  --color-felt-dark: #1d3b28;
+  --color-felt-deep: #16301f;
+  --color-felt-night: #14231a;
+
+  /* Dorados */
+  --color-gold: #e3b65b;
+  --color-gold-light: #f2d08a;
+  --color-gold-dim: #6e5a2e;
+
+  /* Neutros cálidos */
+  --color-cream: #fbf5e9;
+  --color-paper: #fff7ec;
+  --color-sand: #efe6d3;
+  --color-sand-dark: #cfc5b1;
+  --color-line: #e4dccb;
+  --color-ink: #1b1a17;
+  --color-ink-muted: #5e5a52;
+
+  /* Fondos oscuros del anfitrión (vista TV) */
+  --color-stage: #0e1f17;
+  --color-stage-deep: #08140e;
+  --color-field: #0b1912;
+  --color-felt-border: #3a5c46;
+
+  /* Verdes claros sobre fondo oscuro */
+  --color-mist: #dde6df;
+  --color-mist-mid: #c9d5cc;
+  --color-mist-dark: #b5c4b9;
+  --color-mist-faint: #8fa396;
+
+  /* Rojos (errores, acciones destructivas) */
+  --color-danger: #b3261e;
+  --color-danger-light: #c8372d;
+  --color-danger-dark: #8e1d17;
+  --color-danger-soft: #e8776d;
+  --color-danger-ring: #e9c9c5;
+
+  /* Estados */
+  --color-success: #4caf7a;
+}
+
+@layer base {
+  body {
+    @apply bg-cream font-sans text-ink antialiased;
+  }
+}
