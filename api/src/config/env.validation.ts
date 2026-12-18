@@ -29,6 +29,11 @@ export const MONGODB_VARIABLES = [
   'MONGODB_PASSWORD',
 ] as const;
 
+export const GOOGLE_VARIABLES = [
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+] as const;
+
 /**
  * Devuelve el valor de una variable obligatoria. El error nombra la variable,
  * nunca su valor.
@@ -58,6 +63,24 @@ export function parseMongoHost(value?: string): string {
   return host;
 }
 
+export const JWT_SECRET_MIN_LENGTH = 32;
+
+/**
+ * JWT_SECRET firma los tokens de sesión: exige un mínimo de caracteres. El
+ * error nombra la variable pero nunca repite su valor.
+ */
+export function parseJwtSecret(value?: string): string {
+  const secret = requireEnv('JWT_SECRET', value);
+
+  if (secret.length < JWT_SECRET_MIN_LENGTH) {
+    throw new Error(
+      `JWT_SECRET debe tener al menos ${JWT_SECRET_MIN_LENGTH} caracteres.`,
+    );
+  }
+
+  return secret;
+}
+
 /**
  * Se usa como `validate` de ConfigModule: corta el arranque si alguna
  * variable de entorno no es válida.
@@ -73,6 +96,11 @@ export function validateEnv(
   for (const name of MONGODB_VARIABLES) {
     requireEnv(name, read(name));
   }
+
+  for (const name of GOOGLE_VARIABLES) {
+    requireEnv(name, read(name));
+  }
+  parseJwtSecret(read('JWT_SECRET'));
 
   return env;
 }

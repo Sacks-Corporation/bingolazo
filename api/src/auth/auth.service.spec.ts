@@ -1,0 +1,96 @@
+import { JwtService } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UsersService } from '../users/users.service';
+import { AuthService } from './auth.service';
+import { GoogleAuthService } from './google-auth.service';
+
+const record = {
+  _id: new Types.ObjectId(),
+  googleId: 'google-sub-1',
+  email: 'ana@example.test',
+  name: 'Ana',
+  picture: 'https://example.test/ana.png',
+};
+
+describe('AuthService', () => {
+  let service: AuthService;
+  const googleAuth = { getProfile: vi.fn() };
+  const users = { upsertFromGoogle: vi.fn() };
+  const jwt = { signAsync: vi.fn() };
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: GoogleAuthService, useValue: googleAuth },
+        { provide: UsersService, useValue: users },
+        { provide: JwtService, useValue: jwt },
+      ],
+    }).compile();
+
+    service = moduleRef.get(AuthService);
+  });
+
+  it('crea o actualiza el usuario y devuelve el token y el usuario público', async () => {
+    const profile = {
+      googleId: record.googleId,
+      email: record.email,
+      name: record.name,
+    };
+    googleAuth.getProfile.mockResolvedValue(profile);
+    users.upsertFromGoogle.mockResolvedValue(record);
+    jwt.signAsync.mockResolvedValue('fake-jwt');
+
+    const result = await service.loginWithGoogle('fake-code');
+
+    expect(googleAuth.getProfile).toHaveBeenCalledWith('fake-code');
+    expect(users.upsertFromGoogle).toHaveBeenCalledWith(profile);
+    expect(jwt.signAsync).toHaveBeenCalledWith({ sub: record._id.toString() });
+    expect(result).toEqual({
+      token: 'fake-jwt',
+      user: {
+        id: record._id.toString(),
+        name: 'Ana',
+        email: 'ana@example.test',
+        picture: 'https://example.test/ana.png',
+      },
+    });
+  });
+
+  it('no expone googleId, _id ni __v', async () => {
+    googleAuth.getProfile.mockResolvedValue({});
+    users.upsertFromGoogle.mockResolvedValue({ ...record, __v: 0 });
+    jwt.signAsync.mockResolvedValue('fake-jwt');
+
+    const { user } = await service.loginWithGoogle('fake-code');
+
+    expect(Object.keys(user).sort()).toEqual([
+      'email',
+      'id',
+      'name',
+      'picture',
+    ]);
+  });
+
+  it('omite picture si el usuario no tiene foto', async () => {
+    googleAuth.getProfile.mockResolvedValue({});
+    users.upsertFromGoogle.mockResolvedValue({ ...record, picture: undefined });
+    jwt.signAsync.mockResolvedValue('fake-jwt');
+
+    const { user } = await service.loginWithGoogle('fake-code');
+
+    expect(user).not.toHaveProperty('picture');
+  });
+
+  it('propaga el error de Google sin crear usuario ni token', async () => {
+    const error = new Error('google caído');
+    googleAuth.getProfile.mockRejectedValue(error);
+
+    await expect(service.loginWithGoogle('fake-code')).rejects.toBe(error);
+    expect(users.upsertFromGoogle).not.toHaveBeenCalled();
+    expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+});

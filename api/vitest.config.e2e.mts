@@ -12,6 +12,9 @@ export default defineConfig({
       MONGODB_DB_NAME: 'fake-db',
       MONGODB_USERNAME: 'fake-user',
       MONGODB_PASSWORD: 'fake-pass',
+      GOOGLE_CLIENT_ID: 'fake-client-id.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'fake-client-secret',
+      JWT_SECRET: 'fake-jwt-secret-0123456789-abcdefghij',
     },
   },
 });

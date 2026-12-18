@@ -1,5 +1,10 @@
 import { parseCorsOrigins } from './cors-origins';
-import { parseMongoHost, parsePort, requireEnv } from './env.validation';
+import {
+  parseJwtSecret,
+  parseMongoHost,
+  parsePort,
+  requireEnv,
+} from './env.validation';
 
 export interface MongoConfig {
   host: string;
@@ -8,10 +13,21 @@ export interface MongoConfig {
   password: string;
 }
 
+export interface GoogleConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface JwtConfig {
+  secret: string;
+}
+
 export interface AppConfig {
   port: number;
   corsOrigins: string[];
   mongodb: MongoConfig;
+  google: GoogleConfig;
+  jwt: JwtConfig;
 }
 
 export function configuration(): AppConfig {
@@ -23,6 +39,16 @@ export function configuration(): AppConfig {
       dbName: requireEnv('MONGODB_DB_NAME', process.env.MONGODB_DB_NAME),
       username: requireEnv('MONGODB_USERNAME', process.env.MONGODB_USERNAME),
       password: requireEnv('MONGODB_PASSWORD', process.env.MONGODB_PASSWORD),
+    },
+    google: {
+      clientId: requireEnv('GOOGLE_CLIENT_ID', process.env.GOOGLE_CLIENT_ID),
+      clientSecret: requireEnv(
+        'GOOGLE_CLIENT_SECRET',
+        process.env.GOOGLE_CLIENT_SECRET,
+      ),
+    },
+    jwt: {
+      secret: parseJwtSecret(process.env.JWT_SECRET),
     },
   };
 }

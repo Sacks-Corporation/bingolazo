@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PORT,
+  GOOGLE_VARIABLES,
+  JWT_SECRET_MIN_LENGTH,
   MONGODB_VARIABLES,
+  parseJwtSecret,
   parseMongoHost,
   parsePort,
   requireEnv,
@@ -13,6 +16,12 @@ const fakeMongoEnv = {
   MONGODB_DB_NAME: 'fake-db',
   MONGODB_USERNAME: 'fake-user',
   MONGODB_PASSWORD: 'fake-pass',
+};
+
+const fakeAuthEnv = {
+  GOOGLE_CLIENT_ID: 'fake-client-id',
+  GOOGLE_CLIENT_SECRET: 'fake-client-secret',
+  JWT_SECRET: 'fake-jwt-secret-0123456789-abcdefghij',
 };
 
 describe('parsePort', () => {
@@ -83,32 +92,75 @@ describe('parseMongoHost', () => {
 
 describe('validateEnv', () => {
   it('devuelve el entorno si es válido', () => {
-    const env = { PORT: '4000', ...fakeMongoEnv };
+    const env = { PORT: '4000', ...fakeMongoEnv, ...fakeAuthEnv };
     expect(validateEnv(env)).toBe(env);
-    expect(validateEnv({ ...fakeMongoEnv })).toEqual(fakeMongoEnv);
+    expect(validateEnv({ ...fakeMongoEnv, ...fakeAuthEnv })).toEqual({
+      ...fakeMongoEnv,
+      ...fakeAuthEnv,
+    });
   });
 
   it('falla si PORT es inválido', () => {
-    expect(() => validateEnv({ ...fakeMongoEnv, PORT: 'abc' })).toThrow(
-      /PORT inválida/,
-    );
+    expect(() =>
+      validateEnv({ ...fakeMongoEnv, ...fakeAuthEnv, PORT: 'abc' }),
+    ).toThrow(/PORT inválida/);
   });
 
   it.each(MONGODB_VARIABLES)('falla nombrando %s si falta', (name) => {
-    const env: Record<string, unknown> = { ...fakeMongoEnv };
+    const env: Record<string, unknown> = { ...fakeMongoEnv, ...fakeAuthEnv };
     delete env[name];
 
     expect(() => validateEnv(env)).toThrow(name);
   });
 
   it.each(MONGODB_VARIABLES)('falla nombrando %s si está vacía', (name) => {
-    expect(() => validateEnv({ ...fakeMongoEnv, [name]: '' })).toThrow(name);
+    expect(() =>
+      validateEnv({ ...fakeMongoEnv, ...fakeAuthEnv, [name]: '' }),
+    ).toThrow(name);
   });
 
   it('no incluye los valores en el mensaje de error', () => {
-    const env = { ...fakeMongoEnv, MONGODB_HOST: 'u:fake-secret@host' };
+    const env = {
+      ...fakeMongoEnv,
+      ...fakeAuthEnv,
+      MONGODB_HOST: 'u:fake-secret@host',
+    };
 
     expect(() => validateEnv(env)).toThrow(/MONGODB_HOST/);
     expect(() => validateEnv(env)).not.toThrow(/fake-secret/);
+  });
+
+  it.each(GOOGLE_VARIABLES)('falla nombrando %s si falta', (name) => {
+    const env: Record<string, unknown> = { ...fakeMongoEnv, ...fakeAuthEnv };
+    delete env[name];
+
+    expect(() => validateEnv(env)).toThrow(name);
+  });
+
+  it('falla nombrando JWT_SECRET si falta o es corto, sin repetir el valor', () => {
+    const base = { ...fakeMongoEnv, ...fakeAuthEnv };
+    const withoutSecret: Record<string, unknown> = { ...base };
+    delete withoutSecret.JWT_SECRET;
+
+    expect(() => validateEnv(withoutSecret)).toThrow('JWT_SECRET');
+    expect(() => validateEnv({ ...base, JWT_SECRET: 'corto-secreto' })).toThrow(
+      /JWT_SECRET/,
+    );
+    expect(() =>
+      validateEnv({ ...base, JWT_SECRET: 'corto-secreto' }),
+    ).not.toThrow(/corto-secreto/);
+  });
+});
+
+describe('parseJwtSecret', () => {
+  it('acepta un secreto con el largo mínimo', () => {
+    const secret = 'a'.repeat(JWT_SECRET_MIN_LENGTH);
+    expect(parseJwtSecret(secret)).toBe(secret);
+  });
+
+  it('rechaza un secreto más corto', () => {
+    expect(() => parseJwtSecret('a'.repeat(JWT_SECRET_MIN_LENGTH - 1))).toThrow(
+      'JWT_SECRET',
+    );
   });
 });

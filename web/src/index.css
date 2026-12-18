@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 
 @theme {
+  /* Ancho de diseño de la vista TV (1440x900) */
+  --breakpoint-desktop: 90rem;
+
   /* Tipografías del diseño */
   --font-display: 'Bricolage Grotesque', sans-serif;
   --font-sans: 'Inter', sans-serif;

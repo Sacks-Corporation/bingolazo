@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/google.accounts": "^0.0.18",
     "tailwindcss": "^4.3.5"
   }
 }
