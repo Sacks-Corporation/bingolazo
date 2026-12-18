@@ -1,0 +1,28 @@
+import { parseCorsOrigins } from './cors-origins';
+import { parseMongoHost, parsePort, requireEnv } from './env.validation';
+
+export interface MongoConfig {
+  host: string;
+  dbName: string;
+  username: string;
+  password: string;
+}
+
+export interface AppConfig {
+  port: number;
+  corsOrigins: string[];
+  mongodb: MongoConfig;
+}
+
+export function configuration(): AppConfig {
+  return {
+    port: parsePort(process.env.PORT),
+    corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+    mongodb: {
+      host: parseMongoHost(process.env.MONGODB_HOST),
+      dbName: requireEnv('MONGODB_DB_NAME', process.env.MONGODB_DB_NAME),
+      username: requireEnv('MONGODB_USERNAME', process.env.MONGODB_USERNAME),
+      password: requireEnv('MONGODB_PASSWORD', process.env.MONGODB_PASSWORD),
+    },
+  };
+}

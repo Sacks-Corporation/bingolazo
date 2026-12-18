@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_PORT,
+  MONGODB_VARIABLES,
+  parseMongoHost,
+  parsePort,
+  requireEnv,
+  validateEnv,
+} from './env.validation';
+
+const fakeMongoEnv = {
+  MONGODB_HOST: 'cluster.example.test',
+  MONGODB_DB_NAME: 'fake-db',
+  MONGODB_USERNAME: 'fake-user',
+  MONGODB_PASSWORD: 'fake-pass',
+};
+
+describe('parsePort', () => {
+  it('usa 3000 sin valor o vacío', () => {
+    expect(parsePort(undefined)).toBe(DEFAULT_PORT);
+    expect(parsePort('')).toBe(DEFAULT_PORT);
+    expect(parsePort('  ')).toBe(DEFAULT_PORT);
+  });
+
+  it.each([
+    ['1', 1],
+    ['3000', 3000],
+    ['65535', 65535],
+  ])('acepta "%s"', (value, expected) => {
+    expect(parsePort(value)).toBe(expected);
+  });
+
+  it.each(['abc', '0', '-1', '3000abc', '99999', '1.5', '65536'])(
+    'rechaza "%s" con un mensaje claro',
+    (value) => {
+      expect(() => parsePort(value)).toThrow(/PORT inválida/);
+    },
+  );
+});
+
+describe('requireEnv', () => {
+  it('devuelve el valor si existe', () => {
+    expect(requireEnv('X', 'valor')).toBe('valor');
+  });
+
+  it.each([undefined, '', '   '])(
+    'falla nombrando la variable si el valor es %j',
+    (value) => {
+      expect(() => requireEnv('MONGODB_DB_NAME', value)).toThrow(
+        'MONGODB_DB_NAME',
+      );
+    },
+  );
+});
+
+describe('parseMongoHost', () => {
+  it('acepta un host', () => {
+    expect(parseMongoHost('cluster.example.test')).toBe('cluster.example.test');
+  });
+
+  it('exige el valor', () => {
+    expect(() => parseMongoHost('')).toThrow('MONGODB_HOST');
+    expect(() => parseMongoHost(undefined)).toThrow('MONGODB_HOST');
+  });
+
+  it.each([
+    'mongodb+srv://cluster.example.test',
+    'user:fake-secret@cluster.example.test',
+    'cluster.example.test/fake-db',
+  ])('rechaza "%s" sin repetir el valor en el error', (value) => {
+    let message = '';
+    try {
+      parseMongoHost(value);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('MONGODB_HOST');
+    expect(message).not.toContain('fake-secret');
+    expect(message).not.toContain(value);
+  });
+});
+
+describe('validateEnv', () => {
+  it('devuelve el entorno si es válido', () => {
+    const env = { PORT: '4000', ...fakeMongoEnv };
+    expect(validateEnv(env)).toBe(env);
+    expect(validateEnv({ ...fakeMongoEnv })).toEqual(fakeMongoEnv);
+  });
+
+  it('falla si PORT es inválido', () => {
+    expect(() => validateEnv({ ...fakeMongoEnv, PORT: 'abc' })).toThrow(
+      /PORT inválida/,
+    );
+  });
+
+  it.each(MONGODB_VARIABLES)('falla nombrando %s si falta', (name) => {
+    const env: Record<string, unknown> = { ...fakeMongoEnv };
+    delete env[name];
+
+    expect(() => validateEnv(env)).toThrow(name);
+  });
+
+  it.each(MONGODB_VARIABLES)('falla nombrando %s si está vacía', (name) => {
+    expect(() => validateEnv({ ...fakeMongoEnv, [name]: '' })).toThrow(name);
+  });
+
+  it('no incluye los valores en el mensaje de error', () => {
+    const env = { ...fakeMongoEnv, MONGODB_HOST: 'u:fake-secret@host' };
+
+    expect(() => validateEnv(env)).toThrow(/MONGODB_HOST/);
+    expect(() => validateEnv(env)).not.toThrow(/fake-secret/);
+  });
+});
