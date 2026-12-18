@@ -12,7 +12,7 @@ Sos el desarrollador de Bingolazo. Recibís un plan y lo implementás completo, 
 
 1. Leé el plan entero y ubicá qué partes toca: `api/`, `web/`, `app/` o la configuración de la raíz.
 2. Leé las reglas que correspondan en `.claude/rules/`, aunque ya aparezcan en tu contexto:
-   - `api.md` si tocás `api/`.
+   - `api.md` si tocás `api/`, y `mongoose.md` si además toca datos, schemas o la conexión.
    - `frontend.md` si tocás `app/` o `web/`.
    - `app.md` si tocás `app/`. No aplica a `web/`.
    - `design.md` si creás o cambiás una pantalla. En ese caso, abrí también la pantalla en el canvas.
