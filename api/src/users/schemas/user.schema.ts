@@ -16,6 +16,10 @@ export class User {
 
   @Prop()
   picture?: string;
+
+  // Cifrado. `select: false`: solo sale de la base si se lo pide explícitamente.
+  @Prop({ select: false })
+  youtubeRefreshToken?: string;
 }
 
 export type UserDocument = HydratedDocument<User>;

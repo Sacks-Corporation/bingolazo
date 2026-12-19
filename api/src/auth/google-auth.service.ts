@@ -5,47 +5,28 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OAuth2Client } from 'google-auth-library';
+import { OAuth2Client, type Credentials } from 'google-auth-library';
 import type { AppConfig } from '../config/configuration';
-import type { GoogleProfile } from '../users/users.service';
+import type {
+  GoogleProfile,
+  YoutubeRefreshToken,
+} from '../users/users.service';
+import {
+  describeError,
+  GOOGLE_TIMEOUT_MS,
+  isInvalidGrant,
+  readField,
+} from './google-errors';
 
 // Valor que Google exige como redirect_uri al canjear un código obtenido con
 // el popup de Google Identity Services (no es una URL real).
 const POPUP_REDIRECT_URI = 'postmessage';
 
-// Por intento (la librería reintenta). Sin límite, un pedido colgado dejaría el
-// login esperando en vez de dar 503.
-export const GOOGLE_TIMEOUT_MS = 5_000;
+const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 
-function readField(error: unknown, ...path: string[]): unknown {
-  let current: unknown = error;
-
-  for (const key of path) {
-    if (typeof current !== 'object' || current === null) {
-      return undefined;
-    }
-    current = (current as Record<string, unknown>)[key];
-  }
-
-  return current;
-}
-
-function isInvalidGrant(error: unknown): boolean {
-  return (
-    readField(error, 'response', 'data', 'error') === 'invalid_grant' ||
-    readField(error, 'message') === 'invalid_grant'
-  );
-}
-
-/** Solo datos no sensibles: el error completo puede traer el código o secretos. */
-function describeError(error: unknown): string {
-  const name = error instanceof Error ? error.name : typeof error;
-  const status = readField(error, 'response', 'status');
-  const code = readField(error, 'code');
-
-  return [name, status, code]
-    .filter((part) => typeof part === 'string' || typeof part === 'number')
-    .join(' ');
+export interface GoogleLogin {
+  profile: GoogleProfile;
+  youtubeRefreshToken: YoutubeRefreshToken;
 }
 
 function isTransportError(error: unknown): boolean {
@@ -73,18 +54,17 @@ export class GoogleAuthService {
   }
 
   /**
-   * Canjea el código de autorización por el perfil de la persona. Los tokens
-   * de Google se usan solo para esto y no se guardan.
+   * Canjea el código de autorización por el perfil de la persona y, si dio el
+   * permiso, el refresh token para leer sus playlists de YouTube.
    */
-  async getProfile(code: string): Promise<GoogleProfile> {
-    let idToken: string | null | undefined;
+  async exchangeCode(code: string): Promise<GoogleLogin> {
+    let tokens: Credentials;
 
     try {
-      const { tokens } = await this.client.getToken({
+      ({ tokens } = await this.client.getToken({
         code,
         redirect_uri: POPUP_REDIRECT_URI,
-      });
-      idToken = tokens.id_token;
+      }));
     } catch (error) {
       if (isInvalidGrant(error)) {
         throw new UnauthorizedException('El código de Google no es válido.');
@@ -92,6 +72,8 @@ export class GoogleAuthService {
 
       throw this.unavailable('canjear el código', error);
     }
+
+    const idToken = tokens.id_token;
 
     if (!idToken) {
       throw new UnauthorizedException('Google no devolvió la identidad.');
@@ -119,11 +101,19 @@ export class GoogleAuthService {
       );
     }
 
+    // Google deja aceptar el ingreso y rechazar solo el permiso de YouTube.
+    const hasYoutube = tokens.scope?.split(' ').includes(YOUTUBE_SCOPE);
+
     return {
-      googleId: payload.sub,
-      email: payload.email,
-      name: payload.name?.trim() || payload.email,
-      picture: payload.picture || undefined,
+      profile: {
+        googleId: payload.sub,
+        email: payload.email,
+        name: payload.name?.trim() || payload.email,
+        picture: payload.picture || undefined,
+      },
+      youtubeRefreshToken: hasYoutube
+        ? (tokens.refresh_token ?? undefined)
+        : null,
     };
   }
 

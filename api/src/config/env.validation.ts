@@ -82,6 +82,22 @@ export function parseJwtSecret(value?: string): string {
 }
 
 /**
+ * GOOGLE_TOKEN_KEY cifra los refresh tokens de Google con AES-256: son 32 bytes
+ * en hexadecimal. El error nombra la variable pero nunca repite su valor.
+ */
+export function parseGoogleTokenKey(value?: string): string {
+  const key = requireEnv('GOOGLE_TOKEN_KEY', value).trim();
+
+  if (!/^[0-9a-f]{64}$/i.test(key)) {
+    throw new Error(
+      'GOOGLE_TOKEN_KEY debe tener 64 caracteres hexadecimales (32 bytes).',
+    );
+  }
+
+  return key;
+}
+
+/**
  * Se usa como `validate` de ConfigModule: corta el arranque si alguna
  * variable de entorno no es válida.
  */
@@ -100,6 +116,7 @@ export function validateEnv(
   for (const name of GOOGLE_VARIABLES) {
     requireEnv(name, read(name));
   }
+  parseGoogleTokenKey(read('GOOGLE_TOKEN_KEY'));
   parseJwtSecret(read('JWT_SECRET'));
 
   return env;

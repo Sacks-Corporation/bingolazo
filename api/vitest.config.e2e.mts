@@ -14,6 +14,7 @@ export default defineConfig({
       MONGODB_PASSWORD: 'fake-pass',
       GOOGLE_CLIENT_ID: 'fake-client-id.apps.googleusercontent.com',
       GOOGLE_CLIENT_SECRET: 'fake-client-secret',
+      GOOGLE_TOKEN_KEY: 'a'.repeat(64),
       JWT_SECRET: 'fake-jwt-secret-0123456789-abcdefghij',
     },
   },

@@ -6,6 +6,10 @@ import { useAuth } from './useAuth';
 const GOOGLE_CLIENT_ID: string | undefined = import.meta.env
   .VITE_GOOGLE_CLIENT_ID;
 
+// El permiso de YouTube es de solo lectura: la API lista las playlists propias.
+const GOOGLE_SCOPE =
+  'openid email profile https://www.googleapis.com/auth/youtube.readonly';
+
 type ScriptStatus = 'loading' | 'ready' | 'failed';
 
 const MESSAGES = {
@@ -60,7 +64,7 @@ export function useGoogleLogin() {
 
         clientRef.current = google.accounts.oauth2.initCodeClient({
           client_id: GOOGLE_CLIENT_ID,
-          scope: 'openid email profile',
+          scope: GOOGLE_SCOPE,
           ux_mode: 'popup',
           callback: (response) => {
             // Cancelar en la pantalla de Google no es un error.

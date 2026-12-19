@@ -49,8 +49,9 @@ export function LoginPage({
               </p>
             )}
             <p className="text-[15px] leading-normal text-mist-dark">
-              Solo usamos tu nombre, tu email y tu foto para identificarte. No
-              publicamos nada en tu cuenta.
+              Usamos tu nombre, tu email y tu foto para identificarte, y solo
+              pedimos permiso para leer tus playlists de YouTube. No publicamos
+              nada en tu cuenta.
             </p>
           </div>
         </div>

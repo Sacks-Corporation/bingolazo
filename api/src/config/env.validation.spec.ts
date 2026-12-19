@@ -4,6 +4,7 @@ import {
   GOOGLE_VARIABLES,
   JWT_SECRET_MIN_LENGTH,
   MONGODB_VARIABLES,
+  parseGoogleTokenKey,
   parseJwtSecret,
   parseMongoHost,
   parsePort,
@@ -21,6 +22,7 @@ const fakeMongoEnv = {
 const fakeAuthEnv = {
   GOOGLE_CLIENT_ID: 'fake-client-id',
   GOOGLE_CLIENT_SECRET: 'fake-client-secret',
+  GOOGLE_TOKEN_KEY: 'a'.repeat(64),
   JWT_SECRET: 'fake-jwt-secret-0123456789-abcdefghij',
 };
 
@@ -149,6 +151,30 @@ describe('validateEnv', () => {
     expect(() =>
       validateEnv({ ...base, JWT_SECRET: 'corto-secreto' }),
     ).not.toThrow(/corto-secreto/);
+  });
+});
+
+describe('parseGoogleTokenKey', () => {
+  it('acepta 32 bytes en hexadecimal', () => {
+    expect(parseGoogleTokenKey('0aF'.repeat(21) + '1')).toHaveLength(64);
+  });
+
+  it.each([undefined, '', 'a'.repeat(63), 'z'.repeat(64)])(
+    'rechaza %j nombrando la variable',
+    (value) => {
+      expect(() => parseGoogleTokenKey(value)).toThrow('GOOGLE_TOKEN_KEY');
+    },
+  );
+
+  it('se valida al arrancar, sin repetir el valor', () => {
+    const env = {
+      ...fakeMongoEnv,
+      ...fakeAuthEnv,
+      GOOGLE_TOKEN_KEY: 'corta-secreta',
+    };
+
+    expect(() => validateEnv(env)).toThrow('GOOGLE_TOKEN_KEY');
+    expect(() => validateEnv(env)).not.toThrow(/corta-secreta/);
   });
 });
 

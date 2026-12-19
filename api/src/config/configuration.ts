@@ -1,5 +1,6 @@
 import { parseCorsOrigins } from './cors-origins';
 import {
+  parseGoogleTokenKey,
   parseJwtSecret,
   parseMongoHost,
   parsePort,
@@ -16,6 +17,8 @@ export interface MongoConfig {
 export interface GoogleConfig {
   clientId: string;
   clientSecret: string;
+  /** Clave en hexadecimal que cifra los refresh tokens guardados. */
+  tokenKey: string;
 }
 
 export interface JwtConfig {
@@ -46,6 +49,7 @@ export function configuration(): AppConfig {
         'GOOGLE_CLIENT_SECRET',
         process.env.GOOGLE_CLIENT_SECRET,
       ),
+      tokenKey: parseGoogleTokenKey(process.env.GOOGLE_TOKEN_KEY),
     },
     jwt: {
       secret: parseJwtSecret(process.env.JWT_SECRET),

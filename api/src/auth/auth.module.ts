@@ -22,5 +22,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
   ],
   controllers: [AuthController],
   providers: [AuthService, GoogleAuthService, JwtAuthGuard],
+  // Lo que necesita JwtAuthGuard para usarse en otros módulos.
+  exports: [JwtModule, UsersModule],
 })
 export class AuthModule {}

@@ -44,7 +44,7 @@ describe('Auth (e2e)', () => {
   let testApp: TestApp;
   let app: INestApplication;
   let jwt: JwtService;
-  const googleAuth = { getProfile: vi.fn() };
+  const googleAuth = { exchangeCode: vi.fn() };
   const userModel = { findOneAndUpdate: vi.fn(), findById: vi.fn() };
 
   beforeAll(async () => {
@@ -69,7 +69,10 @@ describe('Auth (e2e)', () => {
 
   describe('POST /auth/google', () => {
     it('responde 200 con el token y el usuario público', async () => {
-      googleAuth.getProfile.mockResolvedValue(profile);
+      googleAuth.exchangeCode.mockResolvedValue({
+        profile,
+        youtubeRefreshToken: 'fake-refresh',
+      });
       userModel.findOneAndUpdate.mockReturnValue(query(record));
 
       const response = await request(app.getHttpServer())
@@ -77,7 +80,13 @@ describe('Auth (e2e)', () => {
         .send({ code: 'fake-code' })
         .expect(200);
 
-      expect(googleAuth.getProfile).toHaveBeenCalledWith('fake-code');
+      expect(googleAuth.exchangeCode).toHaveBeenCalledWith('fake-code');
+      expect(JSON.stringify(userModel.findOneAndUpdate.mock.calls)).toContain(
+        'youtubeRefreshToken',
+      );
+      expect(
+        JSON.stringify(userModel.findOneAndUpdate.mock.calls),
+      ).not.toContain('fake-refresh');
       expect(response.body.user).toEqual({
         id: record._id.toString(),
         name: 'Ana',
@@ -99,7 +108,7 @@ describe('Auth (e2e)', () => {
         .post('/auth/google')
         .send({})
         .expect(400);
-      expect(googleAuth.getProfile).not.toHaveBeenCalled();
+      expect(googleAuth.exchangeCode).not.toHaveBeenCalled();
     });
 
     it('responde 400 con un código vacío', async () => {
@@ -114,11 +123,11 @@ describe('Auth (e2e)', () => {
         .post('/auth/google')
         .send({ code: 'fake-code', extra: true })
         .expect(400);
-      expect(googleAuth.getProfile).not.toHaveBeenCalled();
+      expect(googleAuth.exchangeCode).not.toHaveBeenCalled();
     });
 
     it('responde 401 si Google rechaza el código', async () => {
-      googleAuth.getProfile.mockRejectedValue(new UnauthorizedException());
+      googleAuth.exchangeCode.mockRejectedValue(new UnauthorizedException());
 
       await request(app.getHttpServer())
         .post('/auth/google')
@@ -128,7 +137,7 @@ describe('Auth (e2e)', () => {
     });
 
     it('responde 503 si Google no está disponible', async () => {
-      googleAuth.getProfile.mockRejectedValue(
+      googleAuth.exchangeCode.mockRejectedValue(
         new ServiceUnavailableException(),
       );
 

@@ -1,0 +1,176 @@
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { OAuth2Client } from 'google-auth-library';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UsersService } from '../users/users.service';
+import { YoutubeService } from './youtube.service';
+
+function item(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    snippet: {
+      title: `Playlist ${id}`,
+      thumbnails: {
+        default: { url: `https://example.test/${id}-default.jpg` },
+        medium: { url: `https://example.test/${id}-medium.jpg` },
+      },
+    },
+    contentDetails: { itemCount: 41 },
+    status: { privacyStatus: 'unlisted' },
+    ...overrides,
+  };
+}
+
+function youtubeError(status: number, reason: string) {
+  return Object.assign(new Error('fake-refresh'), {
+    response: { status, data: { error: { errors: [{ reason }] } } },
+  });
+}
+
+describe('YoutubeService', () => {
+  let service: YoutubeService;
+  let request: ReturnType<typeof vi.spyOn>;
+  let setCredentials: ReturnType<typeof vi.spyOn>;
+  let logged: ReturnType<typeof vi.spyOn>;
+  const users = { getYoutubeRefreshToken: vi.fn() };
+
+  beforeEach(async () => {
+    users.getYoutubeRefreshToken.mockReset().mockResolvedValue('fake-refresh');
+    request = vi.spyOn(OAuth2Client.prototype, 'request') as never;
+    setCredentials = vi.spyOn(
+      OAuth2Client.prototype,
+      'setCredentials',
+    ) as never;
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        YoutubeService,
+        { provide: UsersService, useValue: users },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: () => ({ clientId: 'fake-id', clientSecret: 'fake-secret' }),
+          },
+        },
+      ],
+    }).compile();
+
+    service = moduleRef.get(YoutubeService);
+    logged = vi
+      .spyOn(Reflect.get(service, 'logger'), 'error')
+      .mockImplementation(() => undefined) as never;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('devuelve las playlists propias con los datos que usa la pantalla', async () => {
+    request.mockResolvedValue({ data: { items: [item('PL1')] } });
+
+    await expect(service.getPlaylists('user-1')).resolves.toEqual([
+      {
+        id: 'PL1',
+        title: 'Playlist PL1',
+        thumbnail: 'https://example.test/PL1-medium.jpg',
+        videoCount: 41,
+        privacy: 'unlisted',
+      },
+    ]);
+    expect(users.getYoutubeRefreshToken).toHaveBeenCalledWith('user-1');
+    expect(setCredentials).toHaveBeenCalledWith({
+      refresh_token: 'fake-refresh',
+    });
+    expect(request).toHaveBeenCalledWith({
+      url: 'https://www.googleapis.com/youtube/v3/playlists',
+      params: {
+        part: 'snippet,contentDetails,status',
+        mine: true,
+        maxResults: 50,
+      },
+    });
+  });
+
+  it('recorre todas las páginas', async () => {
+    request
+      .mockResolvedValueOnce({
+        data: { items: [item('PL1')], nextPageToken: 'page-2' },
+      })
+      .mockResolvedValueOnce({ data: { items: [item('PL2')] } });
+
+    const playlists = await service.getPlaylists('user-1');
+
+    expect(playlists.map(({ id }) => id)).toEqual(['PL1', 'PL2']);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1][0]).toMatchObject({
+      params: { pageToken: 'page-2' },
+    });
+  });
+
+  it('omite la miniatura si YouTube no la informa', async () => {
+    request.mockResolvedValue({
+      data: { items: [item('PL1', { snippet: { title: 'Sin foto' } })] },
+    });
+
+    const [playlist] = await service.getPlaylists('user-1');
+
+    expect(playlist).not.toHaveProperty('thumbnail');
+  });
+
+  it('devuelve una lista vacía si no hay playlists o no hay canal', async () => {
+    request.mockResolvedValueOnce({ data: {} });
+    await expect(service.getPlaylists('user-1')).resolves.toEqual([]);
+
+    request.mockRejectedValueOnce(youtubeError(404, 'channelNotFound'));
+    await expect(service.getPlaylists('user-1')).resolves.toEqual([]);
+  });
+
+  it('responde 403 sin llamar a YouTube si el usuario no lo conectó', async () => {
+    users.getYoutubeRefreshToken.mockResolvedValue(null);
+
+    await expect(service.getPlaylists('user-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'el permiso venció o se revocó',
+      { response: { status: 400, data: { error: 'invalid_grant' } } },
+    ],
+    ['falta el permiso', youtubeError(403, 'insufficientPermissions')],
+  ])('responde 403 si %s', async (_name, error) => {
+    request.mockRejectedValue(error);
+
+    await expect(service.getPlaylists('user-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it.each([
+    ['se agotó la cuota', youtubeError(403, 'quotaExceeded')],
+    ['la API no está habilitada', youtubeError(403, 'accessNotConfigured')],
+    ['YouTube falla', { response: { status: 500, data: {} } }],
+    ['no hay red', Object.assign(new Error('boom'), { code: 'ENOTFOUND' })],
+  ])('responde 503 si %s y no loguea secretos', async (_name, error) => {
+    request.mockRejectedValue(error);
+
+    await expect(service.getPlaylists('user-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(String(logged.mock.calls[0][0])).not.toMatch(/fake-/);
+  });
+
+  it('loguea el motivo que informa YouTube', async () => {
+    request.mockRejectedValue(youtubeError(403, 'accessNotConfigured'));
+
+    await expect(service.getPlaylists('user-1')).rejects.toThrow();
+    expect(String(logged.mock.calls[0][0])).toContain('accessNotConfigured');
+  });
+});

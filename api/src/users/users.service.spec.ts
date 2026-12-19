@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { User } from './schemas/user.schema';
+import { TokenCipherService } from './token-cipher.service';
 import { UsersService } from './users.service';
 
 const record = {
@@ -25,6 +26,7 @@ function rejectedQuery(error: unknown) {
 describe('UsersService', () => {
   let service: UsersService;
   const model = { findOneAndUpdate: vi.fn(), findById: vi.fn() };
+  const cipher = { encrypt: vi.fn(), decrypt: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -32,6 +34,7 @@ describe('UsersService', () => {
       providers: [
         UsersService,
         { provide: getModelToken(User.name), useValue: model },
+        { provide: TokenCipherService, useValue: cipher },
       ],
     }).compile();
 
@@ -78,6 +81,49 @@ describe('UsersService', () => {
       });
     });
 
+    it('guarda cifrado el refresh token de YouTube', async () => {
+      cipher.encrypt.mockReturnValue('cifrado');
+      model.findOneAndUpdate.mockReturnValue(query(record));
+
+      await service.upsertFromGoogle(
+        {
+          googleId: 'google-sub-1',
+          email: 'ana@example.test',
+          name: 'Ana',
+          picture: 'https://example.test/ana.png',
+        },
+        'fake-refresh',
+      );
+
+      expect(cipher.encrypt).toHaveBeenCalledWith('fake-refresh');
+      expect(model.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $set: {
+          email: 'ana@example.test',
+          name: 'Ana',
+          picture: 'https://example.test/ana.png',
+          youtubeRefreshToken: 'cifrado',
+        },
+      });
+    });
+
+    it('borra el refresh token guardado si no dio el permiso', async () => {
+      model.findOneAndUpdate.mockReturnValue(query(record));
+
+      await service.upsertFromGoogle(
+        {
+          googleId: 'google-sub-1',
+          email: 'ana@example.test',
+          name: 'Ana',
+          picture: 'https://example.test/ana.png',
+        },
+        null,
+      );
+
+      expect(model.findOneAndUpdate.mock.calls[0][1]).toMatchObject({
+        $unset: { youtubeRefreshToken: '' },
+      });
+    });
+
     it('reintenta una vez ante un duplicado E11000', async () => {
       model.findOneAndUpdate
         .mockReturnValueOnce(rejectedQuery({ code: 11000 }))
@@ -118,6 +164,52 @@ describe('UsersService', () => {
         }),
       ).rejects.toBe(error);
       expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('getYoutubeRefreshToken', () => {
+    function selectQuery(result: unknown) {
+      const select = vi.fn().mockReturnValue(query(result));
+      model.findById.mockReturnValue({ select });
+
+      return select;
+    }
+
+    it('pide el campo oculto y lo devuelve descifrado', async () => {
+      const select = selectQuery({ ...record, youtubeRefreshToken: 'cifrado' });
+      cipher.decrypt.mockReturnValue('fake-refresh');
+
+      await expect(
+        service.getYoutubeRefreshToken(record._id.toString()),
+      ).resolves.toBe('fake-refresh');
+      expect(select).toHaveBeenCalledWith('+youtubeRefreshToken');
+      expect(cipher.decrypt).toHaveBeenCalledWith('cifrado');
+    });
+
+    it.each([
+      ['el usuario no existe', null],
+      ['no conectó YouTube', record],
+    ])('devuelve null si %s', async (_name, result) => {
+      selectQuery(result);
+
+      await expect(
+        service.getYoutubeRefreshToken(record._id.toString()),
+      ).resolves.toBeNull();
+      expect(cipher.decrypt).not.toHaveBeenCalled();
+    });
+
+    it('devuelve null si no se puede descifrar', async () => {
+      vi.spyOn(Reflect.get(service, 'logger'), 'warn').mockImplementation(
+        () => undefined,
+      );
+      selectQuery({ ...record, youtubeRefreshToken: 'cifrado' });
+      cipher.decrypt.mockImplementation(() => {
+        throw new Error('clave distinta');
+      });
+
+      await expect(
+        service.getYoutubeRefreshToken(record._id.toString()),
+      ).resolves.toBeNull();
     });
   });
 

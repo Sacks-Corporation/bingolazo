@@ -19,8 +19,12 @@ export class AuthService {
 
   /** Sirve para registrarse y para ingresar: crea al usuario si no existe. */
   async loginWithGoogle(code: string): Promise<AuthResult> {
-    const profile = await this.googleAuth.getProfile(code);
-    const user = await this.users.upsertFromGoogle(profile);
+    const { profile, youtubeRefreshToken } =
+      await this.googleAuth.exchangeCode(code);
+    const user = await this.users.upsertFromGoogle(
+      profile,
+      youtubeRefreshToken,
+    );
     const token = await this.jwt.signAsync({ sub: user._id.toString() });
 
     return { token, user: toAuthUser(user) };

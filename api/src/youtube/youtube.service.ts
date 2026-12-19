@@ -1,0 +1,154 @@
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { OAuth2Client } from 'google-auth-library';
+import {
+  describeError,
+  GOOGLE_TIMEOUT_MS,
+  isInvalidGrant,
+  readField,
+} from '../auth/google-errors';
+import type { AppConfig, GoogleConfig } from '../config/configuration';
+import { UsersService } from '../users/users.service';
+
+const PLAYLISTS_URL = 'https://www.googleapis.com/youtube/v3/playlists';
+// El máximo que acepta YouTube por página.
+const PAGE_SIZE = 50;
+
+export type PlaylistPrivacy = 'public' | 'unlisted' | 'private';
+
+export interface Playlist {
+  id: string;
+  title: string;
+  thumbnail?: string;
+  videoCount: number;
+  /** Las privadas se listan, pero el reproductor no las puede usar. */
+  privacy: PlaylistPrivacy;
+}
+
+interface YoutubePlaylist {
+  id: string;
+  snippet: {
+    title: string;
+    thumbnails?: { default?: { url: string }; medium?: { url: string } };
+  };
+  contentDetails: { itemCount: number };
+  status: { privacyStatus: PlaylistPrivacy };
+}
+
+interface YoutubePlaylistPage {
+  items?: YoutubePlaylist[];
+  nextPageToken?: string;
+}
+
+function toPlaylist(item: YoutubePlaylist): Playlist {
+  const { title, thumbnails } = item.snippet;
+  const thumbnail = thumbnails?.medium?.url ?? thumbnails?.default?.url;
+
+  return {
+    id: item.id,
+    title,
+    ...(thumbnail && { thumbnail }),
+    videoCount: item.contentDetails.itemCount,
+    privacy: item.status.privacyStatus,
+  };
+}
+
+/** El motivo que informa YouTube, por ejemplo `quotaExceeded`. */
+function getReason(error: unknown): unknown {
+  return readField(error, 'response', 'data', 'error', 'errors', '0', 'reason');
+}
+
+@Injectable()
+export class YoutubeService {
+  private readonly logger = new Logger(YoutubeService.name);
+  private readonly google: GoogleConfig;
+
+  constructor(
+    config: ConfigService<AppConfig, true>,
+    private readonly users: UsersService,
+  ) {
+    this.google = config.get('google', { infer: true });
+  }
+
+  /**
+   * Playlists propias del usuario. YouTube no permite listar las que guardó
+   * de otros canales.
+   */
+  async getPlaylists(userId: string): Promise<Playlist[]> {
+    const refreshToken = await this.users.getYoutubeRefreshToken(userId);
+
+    if (!refreshToken) {
+      throw this.notConnected();
+    }
+
+    const client = this.createClient(refreshToken);
+    const playlists: Playlist[] = [];
+    let pageToken: string | undefined;
+
+    try {
+      do {
+        const { data } = await client.request<YoutubePlaylistPage>({
+          url: PLAYLISTS_URL,
+          params: {
+            part: 'snippet,contentDetails,status',
+            mine: true,
+            maxResults: PAGE_SIZE,
+            ...(pageToken && { pageToken }),
+          },
+        });
+
+        playlists.push(...(data.items ?? []).map(toPlaylist));
+        pageToken = data.nextPageToken;
+      } while (pageToken);
+    } catch (error) {
+      // La cuenta de Google todavía no tiene un canal de YouTube.
+      if (getReason(error) === 'channelNotFound') {
+        return [];
+      }
+
+      throw this.toHttpException(error);
+    }
+
+    return playlists;
+  }
+
+  // Un cliente por pedido: guarda las credenciales de un usuario puntual.
+  private createClient(refreshToken: string): OAuth2Client {
+    const client = new OAuth2Client({
+      clientId: this.google.clientId,
+      clientSecret: this.google.clientSecret,
+      transporterOptions: { timeout: GOOGLE_TIMEOUT_MS },
+    });
+    client.setCredentials({ refresh_token: refreshToken });
+
+    return client;
+  }
+
+  private toHttpException(error: unknown) {
+    const reason = getReason(error);
+
+    if (isInvalidGrant(error) || reason === 'insufficientPermissions') {
+      return this.notConnected();
+    }
+
+    this.logger.error(
+      `No se pudieron leer las playlists de YouTube: ${describeError(error)}` +
+        (typeof reason === 'string' ? ` (${reason})` : ''),
+    );
+
+    return new ServiceUnavailableException('YouTube no está disponible.');
+  }
+
+  // 403 y no 401: la sesión de Bingolazo sigue siendo válida, y los clientes
+  // la cierran ante un 401.
+  private notConnected() {
+    return new ForbiddenException(
+      'YouTube no está conectado. Volvé a ingresar con Google y aceptá el permiso.',
+    );
+  }
+}

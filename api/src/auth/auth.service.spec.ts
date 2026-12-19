@@ -16,7 +16,7 @@ const record = {
 
 describe('AuthService', () => {
   let service: AuthService;
-  const googleAuth = { getProfile: vi.fn() };
+  const googleAuth = { exchangeCode: vi.fn() };
   const users = { upsertFromGoogle: vi.fn() };
   const jwt = { signAsync: vi.fn() };
 
@@ -40,14 +40,20 @@ describe('AuthService', () => {
       email: record.email,
       name: record.name,
     };
-    googleAuth.getProfile.mockResolvedValue(profile);
+    googleAuth.exchangeCode.mockResolvedValue({
+      profile,
+      youtubeRefreshToken: 'fake-refresh',
+    });
     users.upsertFromGoogle.mockResolvedValue(record);
     jwt.signAsync.mockResolvedValue('fake-jwt');
 
     const result = await service.loginWithGoogle('fake-code');
 
-    expect(googleAuth.getProfile).toHaveBeenCalledWith('fake-code');
-    expect(users.upsertFromGoogle).toHaveBeenCalledWith(profile);
+    expect(googleAuth.exchangeCode).toHaveBeenCalledWith('fake-code');
+    expect(users.upsertFromGoogle).toHaveBeenCalledWith(
+      profile,
+      'fake-refresh',
+    );
     expect(jwt.signAsync).toHaveBeenCalledWith({ sub: record._id.toString() });
     expect(result).toEqual({
       token: 'fake-jwt',
@@ -61,7 +67,7 @@ describe('AuthService', () => {
   });
 
   it('no expone googleId, _id ni __v', async () => {
-    googleAuth.getProfile.mockResolvedValue({});
+    googleAuth.exchangeCode.mockResolvedValue({ profile: {} });
     users.upsertFromGoogle.mockResolvedValue({ ...record, __v: 0 });
     jwt.signAsync.mockResolvedValue('fake-jwt');
 
@@ -76,7 +82,7 @@ describe('AuthService', () => {
   });
 
   it('omite picture si el usuario no tiene foto', async () => {
-    googleAuth.getProfile.mockResolvedValue({});
+    googleAuth.exchangeCode.mockResolvedValue({ profile: {} });
     users.upsertFromGoogle.mockResolvedValue({ ...record, picture: undefined });
     jwt.signAsync.mockResolvedValue('fake-jwt');
 
@@ -87,7 +93,7 @@ describe('AuthService', () => {
 
   it('propaga el error de Google sin crear usuario ni token', async () => {
     const error = new Error('google caído');
-    googleAuth.getProfile.mockRejectedValue(error);
+    googleAuth.exchangeCode.mockRejectedValue(error);
 
     await expect(service.loginWithGoogle('fake-code')).rejects.toBe(error);
     expect(users.upsertFromGoogle).not.toHaveBeenCalled();

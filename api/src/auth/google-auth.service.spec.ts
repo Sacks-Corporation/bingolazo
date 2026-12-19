@@ -6,7 +6,8 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { OAuth2Client } from 'google-auth-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GOOGLE_TIMEOUT_MS, GoogleAuthService } from './google-auth.service';
+import { GoogleAuthService } from './google-auth.service';
+import { GOOGLE_TIMEOUT_MS } from './google-errors';
 
 const CLIENT_ID = 'fake-client-id.apps.googleusercontent.com';
 
@@ -60,11 +61,14 @@ describe('GoogleAuthService', () => {
       }),
     );
 
-    await expect(service.getProfile('fake-code')).resolves.toEqual({
-      googleId: 'google-sub-1',
-      email: 'ana@example.test',
-      name: 'Ana',
-      picture: 'https://example.test/ana.png',
+    await expect(service.exchangeCode('fake-code')).resolves.toEqual({
+      profile: {
+        googleId: 'google-sub-1',
+        email: 'ana@example.test',
+        name: 'Ana',
+        picture: 'https://example.test/ana.png',
+      },
+      youtubeRefreshToken: null,
     });
     expect(getToken).toHaveBeenCalledWith({
       code: 'fake-code',
@@ -82,10 +86,39 @@ describe('GoogleAuthService', () => {
       ticket({ sub: 'google-sub-1', email: 'ana@example.test' }),
     );
 
-    await expect(service.getProfile('fake-code')).resolves.toMatchObject({
-      name: 'ana@example.test',
-      picture: undefined,
+    await expect(service.exchangeCode('fake-code')).resolves.toMatchObject({
+      profile: { name: 'ana@example.test', picture: undefined },
     });
+  });
+
+  it.each([
+    [
+      'devuelve el refresh token si dio el permiso de YouTube',
+      {
+        scope: 'openid https://www.googleapis.com/auth/youtube.readonly',
+        refresh_token: 'fake-refresh',
+      },
+      'fake-refresh',
+    ],
+    [
+      'devuelve undefined si dio el permiso pero Google no mandó un token nuevo',
+      { scope: 'openid https://www.googleapis.com/auth/youtube.readonly' },
+      undefined,
+    ],
+    [
+      'devuelve null si rechazó el permiso, aunque haya refresh token',
+      { scope: 'openid', refresh_token: 'fake-refresh' },
+      null,
+    ],
+  ])('%s', async (_name, tokens, expected) => {
+    getToken.mockResolvedValue({ tokens: { id_token: 'x', ...tokens } });
+    verifyIdToken.mockResolvedValue(
+      ticket({ sub: 'google-sub-1', email: 'ana@example.test' }),
+    );
+
+    const login = await service.exchangeCode('fake-code');
+
+    expect(login.youtubeRefreshToken).toBe(expected);
   });
 
   it('responde 401 si Google rechaza el código (invalid_grant)', async () => {
@@ -93,7 +126,7 @@ describe('GoogleAuthService', () => {
       response: { data: { error: 'invalid_grant' } },
     });
 
-    await expect(service.getProfile('fake-code')).rejects.toBeInstanceOf(
+    await expect(service.exchangeCode('fake-code')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
   });
@@ -111,7 +144,7 @@ describe('GoogleAuthService', () => {
     getToken.mockResolvedValue(tokens);
     verifyIdToken.mockResolvedValue(verified);
 
-    await expect(service.getProfile('fake-code')).rejects.toBeInstanceOf(
+    await expect(service.exchangeCode('fake-code')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
   });
@@ -120,7 +153,7 @@ describe('GoogleAuthService', () => {
     getToken.mockResolvedValue({ tokens: { id_token: 'x' } });
     verifyIdToken.mockRejectedValue(new Error('Wrong recipient'));
 
-    await expect(service.getProfile('fake-code')).rejects.toBeInstanceOf(
+    await expect(service.exchangeCode('fake-code')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
   });
@@ -144,7 +177,7 @@ describe('GoogleAuthService', () => {
         .mockImplementation(() => undefined);
       getToken.mockRejectedValue(error);
 
-      await expect(service.getProfile('fake-code')).rejects.toBeInstanceOf(
+      await expect(service.exchangeCode('fake-code')).rejects.toBeInstanceOf(
         ServiceUnavailableException,
       );
       expect(logged).toHaveBeenCalledTimes(1);
@@ -163,7 +196,7 @@ describe('GoogleAuthService', () => {
       Object.assign(new Error('boom'), { code: 'ECONNRESET' }),
     );
 
-    await expect(service.getProfile('fake-code')).rejects.toBeInstanceOf(
+    await expect(service.exchangeCode('fake-code')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
