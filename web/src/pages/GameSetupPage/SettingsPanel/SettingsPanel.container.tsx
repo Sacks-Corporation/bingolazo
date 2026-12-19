@@ -15,7 +15,9 @@ const SIZE_OPTIONS = SIZES.map((value) => ({
 interface SettingsPanelContainerProps {
   settings: GameSettings;
   canCreate: boolean;
+  isCreating: boolean;
   hint: string | null;
+  hasError: boolean;
   onChange: (changes: Partial<GameSettings>) => void;
   onCreate: () => void;
 }
@@ -23,7 +25,9 @@ interface SettingsPanelContainerProps {
 export function SettingsPanelContainer({
   settings,
   canCreate,
+  isCreating,
   hint,
+  hasError,
   onChange,
   onCreate,
 }: SettingsPanelContainerProps) {
@@ -33,7 +37,9 @@ export function SettingsPanelContainer({
       durationOptions={DURATION_OPTIONS}
       sizeOptions={SIZE_OPTIONS}
       canCreate={canCreate}
+      isCreating={isCreating}
       hint={hint}
+      hasError={hasError}
       onIntervalChange={(interval) => onChange({ interval })}
       onDurationChange={(duration) => onChange({ duration })}
       onSizeChange={(size) => onChange({ size })}

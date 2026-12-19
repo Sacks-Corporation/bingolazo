@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import { useAuth } from '../../hooks/auth';
-import { useGameSetup } from '../../hooks/bingo';
+import { useCreateRoom, useGameSetup } from '../../hooks/bingo';
 import { usePlaylists } from '../../hooks/youtube';
-import type { GameSetup } from '../../types/bingo';
+import type { GameSettings, GameSetup } from '../../types/bingo';
 import { GameSetupPage } from './GameSetupPage';
 
-const PENDING_MESSAGE = 'La creación de la sala todavía no está disponible.';
 const CHOOSE_MESSAGE = 'Elegí una playlist para crear la sala.';
 
 export function GameSetupPageContainer() {
@@ -13,7 +11,7 @@ export function GameSetupPageContainer() {
   const { status, playlists, reload } = usePlaylists();
   const { playlistId, settings, setPlaylistId, updateSettings } =
     useGameSetup();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { room, isCreating, error, createRoom, reset } = useCreateRoom(reload);
 
   // Al recargar, la playlist elegida puede haber dejado de estar disponible.
   const selected = playlists.find(({ id }) => id === playlistId);
@@ -22,19 +20,28 @@ export function GameSetupPageContainer() {
     : null;
 
   let hint: string | null = null;
-  if (setup) {
-    hint = notice;
-  } else if (playlists.length > 0) {
+  if (error) {
+    hint = error;
+  } else if (room) {
+    hint = `¡Sala creada! El código es ${room.code}.`;
+  } else if (!setup && playlists.length > 0) {
     hint = CHOOSE_MESSAGE;
   }
 
-  const createRoom = () => {
-    if (!setup) {
-      return;
+  // Un cambio en los ajustes habilita crear otra sala. Mientras se crea una no
+  // se aplican cambios, para que la sala coincida con lo que se ve.
+  const changePlaylist = (id: string) => {
+    if (!isCreating) {
+      reset();
+      setPlaylistId(id);
     }
+  };
 
-    // TODO: mandar `setup` a la API cuando exista el endpoint de la partida.
-    setNotice(PENDING_MESSAGE);
+  const changeSettings = (changes: Partial<GameSettings>) => {
+    if (!isCreating) {
+      reset();
+      updateSettings(changes);
+    }
   };
 
   return (
@@ -43,13 +50,19 @@ export function GameSetupPageContainer() {
       playlists={playlists}
       playlistId={selected?.id ?? null}
       settings={settings}
-      canCreate={setup !== null}
+      canCreate={setup !== null && room === null && !isCreating}
+      isCreating={isCreating}
       hint={hint}
-      onPlaylistChange={setPlaylistId}
+      hasError={error !== null}
+      onPlaylistChange={changePlaylist}
       onReload={reload}
       onReconnect={logout}
-      onSettingsChange={updateSettings}
-      onCreate={createRoom}
+      onSettingsChange={changeSettings}
+      onCreate={() => {
+        if (setup) {
+          void createRoom(setup);
+        }
+      }}
     />
   );
 }

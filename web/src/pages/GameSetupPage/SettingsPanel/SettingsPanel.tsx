@@ -11,7 +11,9 @@ interface SettingsPanelProps {
   durationOptions: { value: GameDuration; label: string }[];
   sizeOptions: { value: GameSize; label: string }[];
   canCreate: boolean;
+  isCreating: boolean;
   hint: string | null;
+  hasError: boolean;
   onIntervalChange: (interval: number) => void;
   onDurationChange: (duration: GameDuration) => void;
   onSizeChange: (size: GameSize) => void;
@@ -23,7 +25,9 @@ export function SettingsPanel({
   durationOptions,
   sizeOptions,
   canCreate,
+  isCreating,
   hint,
+  hasError,
   onIntervalChange,
   onDurationChange,
   onSizeChange,
@@ -59,17 +63,20 @@ export function SettingsPanel({
       <div className="mt-auto flex flex-none flex-col gap-3">
         <p
           role="status"
-          className="text-center text-[15px] leading-normal text-mist-dark"
+          className={`text-center text-[15px] leading-normal ${
+            hasError ? 'font-semibold text-danger-soft' : 'text-mist-dark'
+          }`}
         >
           {hint}
         </p>
         <button
           type="button"
           disabled={!canCreate}
+          aria-busy={isCreating}
           onClick={onCreate}
           className="flex h-16 flex-none cursor-pointer items-center justify-center gap-3 rounded-full bg-danger-light px-6 text-xl font-bold text-white transition-colors hover:bg-danger focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-danger-light"
         >
-          Crear sala y generar QR
+          {isCreating ? 'Creando la sala…' : 'Crear sala y generar QR'}
           <svg
             width="22"
             height="22"

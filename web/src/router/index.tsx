@@ -1,19 +1,21 @@
-import { createHashRouter } from 'react-router';
+import { createHashRouter, Navigate } from 'react-router';
 import { AuthRoute } from '../components/AuthRoute';
 import { GameSetupPage } from '../pages/GameSetupPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFound } from '../pages/NotFound';
+import { PATHS } from './paths';
 
 // Rutas con `#`: GitHub Pages no reenvía las rutas profundas a index.html, y
 // web y app comparten dominio, así que un 404.html compartido no serviría.
 export const router = createHashRouter([
+  { path: PATHS.home, element: <Navigate to={PATHS.gameSetup} replace /> },
   {
     element: <AuthRoute requireSession />,
-    children: [{ path: '/', element: <GameSetupPage /> }],
+    children: [{ path: PATHS.gameSetup, element: <GameSetupPage /> }],
   },
   {
     element: <AuthRoute requireSession={false} />,
-    children: [{ path: '/login', element: <LoginPage /> }],
+    children: [{ path: PATHS.login, element: <LoginPage /> }],
   },
   { path: '*', element: <NotFound /> },
 ]);

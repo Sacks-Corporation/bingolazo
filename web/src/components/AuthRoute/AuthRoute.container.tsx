@@ -1,8 +1,9 @@
 import { useAuth } from '../../hooks/auth';
+import { PATHS } from '../../router/paths';
 import { AuthRoute } from './AuthRoute';
 
 interface AuthRouteContainerProps {
-  /** true: exige sesión (sin ella va a /login). false: solo sin sesión (con ella va a /). */
+  /** true: exige sesión (sin ella va al login). false: solo sin sesión (con ella va a los ajustes). */
   requireSession: boolean;
 }
 
@@ -13,9 +14,9 @@ export function AuthRouteContainer({
 
   let redirectTo: string | null = null;
   if (requireSession && !user) {
-    redirectTo = '/login';
+    redirectTo = PATHS.login;
   } else if (!requireSession && user) {
-    redirectTo = '/';
+    redirectTo = PATHS.gameSetup;
   }
 
   return <AuthRoute isLoading={isLoading} redirectTo={redirectTo} />;

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import { isDuplicateKeyError } from '../database/duplicate-key-error';
 import { User } from './schemas/user.schema';
 import { TokenCipherService } from './token-cipher.service';
 
@@ -22,15 +23,6 @@ export type YoutubeRefreshToken = string | null | undefined;
 export type UserRecord = User & { _id: Types.ObjectId };
 
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
-const DUPLICATE_KEY_ERROR = 11000;
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === DUPLICATE_KEY_ERROR
-  );
-}
 
 @Injectable()
 export class UsersService {

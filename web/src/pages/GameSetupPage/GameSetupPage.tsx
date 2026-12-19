@@ -10,7 +10,9 @@ interface GameSetupPageProps {
   playlistId: string | null;
   settings: GameSettings;
   canCreate: boolean;
+  isCreating: boolean;
   hint: string | null;
+  hasError: boolean;
   onPlaylistChange: (playlistId: string) => void;
   onReload: () => void;
   onReconnect: () => void;
@@ -24,7 +26,9 @@ export function GameSetupPage({
   playlistId,
   settings,
   canCreate,
+  isCreating,
   hint,
+  hasError,
   onPlaylistChange,
   onReload,
   onReconnect,
@@ -60,7 +64,9 @@ export function GameSetupPage({
         <SettingsPanel
           settings={settings}
           canCreate={canCreate}
+          isCreating={isCreating}
           hint={hint}
+          hasError={hasError}
           onChange={onSettingsChange}
           onCreate={onCreate}
         />

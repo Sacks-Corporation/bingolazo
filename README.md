@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/`), que todavía no crea la sala; `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y por ahora solo muestra su código; `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
@@ -82,6 +82,12 @@ Copiá el `.env.example` de cada workspace a `.env` para cambiar los valores por
 La API usa MongoDB Atlas con Mongoose. En `api/.env` hay que definir `MONGODB_HOST` (solo el host, sin `mongodb+srv://`, credenciales ni rutas), `MONGODB_DB_NAME`, `MONGODB_USERNAME` y `MONGODB_PASSWORD` (usuario de Atlas > Database Access). Las cuatro son obligatorias: si falta alguna la API no arranca. Nunca subas credenciales al repositorio.
 
 La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Network Access. Si la conexión falla, la API corta el arranque en unos segundos. Los tests no se conectan a Atlas.
+
+## Salas
+
+`POST /bingo/rooms` (con sesión) crea una sala a partir de `{ playlistId, interval, duration, size }` y devuelve `{ id, code, game }`. `interval` va de 3 a 15 segundos, `duration` es 30, 45 o 60 segundos y `size` es 3, 4 o 5 (cartones de 3 × 3 a 5 × 5). Responde 404 si la playlist no es del usuario y 422 si es privada o no tiene videos suficientes para el cartón (9, 16 o 25), además del 403 y el 503 de YouTube.
+
+Cada sala es un documento de la colección `rooms` con la partida en curso adentro, en `game`: lo que sobrevive a una revancha va en la sala y lo que se reinicia, en `game`. MongoDB borra las salas solas a las 24 horas de creadas.
 
 ## Ingreso con Google
 
