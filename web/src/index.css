@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* Ventanas bajas, como una notebook de 1366x768 con el navegador abierto. */
+@custom-variant short (@media (max-height: 45rem));
+
 @theme {
   /* Ancho de diseño de la vista TV (1440x900) */
   --breakpoint-desktop: 90rem;

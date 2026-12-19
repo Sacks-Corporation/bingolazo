@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y una página de inicio provisoria; `app/` tiene solo una página provisoria y todavía no tiene ingreso. Ninguno incluye aún pantallas del juego. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/`), que todavía no crea la sala; `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 

@@ -1,6 +1,6 @@
 import { createHashRouter } from 'react-router';
 import { AuthRoute } from '../components/AuthRoute';
-import { Home } from '../pages/Home';
+import { GameSetupPage } from '../pages/GameSetupPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFound } from '../pages/NotFound';
 
@@ -9,7 +9,7 @@ import { NotFound } from '../pages/NotFound';
 export const router = createHashRouter([
   {
     element: <AuthRoute requireSession />,
-    children: [{ path: '/', element: <Home /> }],
+    children: [{ path: '/', element: <GameSetupPage /> }],
   },
   {
     element: <AuthRoute requireSession={false} />,
