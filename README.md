@@ -90,6 +90,8 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 
 `GET /bingo/rooms/:id` (con sesión) devuelve lo mínimo para la sala de espera: `{ code, playlistTitle, videoCount, duration }`. El título y la cantidad de videos se copian de la playlist al crear la sala, para no volver a consultar YouTube. Responde 404 si la sala no existe, venció o es de otro anfitrión.
 
+`POST /auth/app/register` (público) suma un jugador a una sala a partir de `{ code, name, cardType }` y devuelve `{ token, player }`. `name` lleva hasta 20 caracteres y `cardType` es `digital` o `physical`. No crea un usuario: el jugador se guarda en `players`, dentro de la sala, y se borra con ella. Responde 404 si no hay una sala con ese código. El resto de los endpoints de `app/` llevan `PlayerGuard`, que pide ese token en `Authorization: Bearer <token>` y responde 401 si la sala venció o el jugador ya no está en ella. El token del anfitrión no sirve ahí.
+
 Cada sala es un documento de la colección `rooms` con la partida en curso adentro, en `game`: lo que sobrevive a una revancha va en la sala y lo que se reinicia, en `game`. MongoDB borra las salas solas a las 24 horas de creadas.
 
 ## Ingreso con Google

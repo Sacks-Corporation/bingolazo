@@ -6,18 +6,13 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { JWT_ALGORITHM } from '../auth.constants';
+import { extractBearerToken } from '../bearer-token';
 import { UsersService, type UserRecord } from '../../users/users.service';
 
 // Solo lo que se usa de la request de Express (no se agrega @types/express).
 export interface AuthenticatedRequest {
   headers: { authorization?: string };
   user: UserRecord;
-}
-
-function extractBearerToken(request: AuthenticatedRequest): string | undefined {
-  const [type, token] = request.headers.authorization?.split(' ') ?? [];
-
-  return type === 'Bearer' && token ? token : undefined;
 }
 
 /** Valida `Authorization: Bearer <jwt>` y deja el usuario en `request.user`. */

@@ -1,6 +1,7 @@
 import {
   ServiceUnavailableException,
   UnauthorizedException,
+  type ExecutionContext,
   type INestApplication,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -17,6 +18,8 @@ import {
   vi,
 } from 'vitest';
 import { GoogleAuthService } from '../src/auth/google-auth.service';
+import { PlayerGuard } from '../src/auth/guards/player.guard';
+import { Room } from '../src/bingo/schemas/room.schema';
 import { User } from '../src/users/schemas/user.schema';
 import { createTestApp, type TestApp } from './helpers/create-test-app';
 
@@ -45,6 +48,7 @@ describe('Auth (e2e)', () => {
   let app: INestApplication;
   let jwt: JwtService;
   const googleAuth = { exchangeCode: vi.fn() };
+  const roomModel = { findOne: vi.fn(), findOneAndUpdate: vi.fn() };
   const userModel = { findOneAndUpdate: vi.fn(), findById: vi.fn() };
 
   beforeAll(async () => {
@@ -53,7 +57,9 @@ describe('Auth (e2e)', () => {
         .overrideProvider(GoogleAuthService)
         .useValue(googleAuth)
         .overrideProvider(getModelToken(User.name))
-        .useValue(userModel),
+        .useValue(userModel)
+        .overrideProvider(getModelToken(Room.name))
+        .useValue(roomModel),
     );
     app = testApp.app;
     jwt = app.get(JwtService);
@@ -230,6 +236,113 @@ describe('Auth (e2e)', () => {
         .set('Authorization', `Bearer ${await sign('no-es-un-id')}`)
         .expect(401);
       expect(userModel.findById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /auth/app/register', () => {
+    const roomId = new Types.ObjectId();
+    const player = { code: 'NIEVE', name: 'Tomi', cardType: 'digital' };
+    const register = (payload: object) =>
+      request(app.getHttpServer()).post('/auth/app/register').send(payload);
+    const updateRoom = (room: object | null) =>
+      roomModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('responde 201 con el token y el jugador, sin pedir sesión', async () => {
+      updateRoom({ _id: roomId });
+
+      const response = await register(player).expect(201);
+
+      expect(response.body).toEqual({
+        token: expect.any(String),
+        player: {
+          id: expect.stringMatching(/^[0-9a-f]{24}$/),
+          name: 'Tomi',
+          cardType: 'digital',
+        },
+      });
+    });
+
+    it('acepta el código en minúsculas y recorta los espacios', async () => {
+      updateRoom({ _id: roomId });
+
+      const response = await register({
+        ...player,
+        code: ' nieve ',
+        name: ' Tomi ',
+      }).expect(201);
+
+      expect(response.body.player.name).toBe('Tomi');
+      expect(roomModel.findOneAndUpdate.mock.calls[0][0]).toEqual({
+        code: 'NIEVE',
+      });
+    });
+
+    it.each([
+      ['sin code', { code: undefined }],
+      ['con un code que no es texto', { code: { $ne: null } }],
+      ['sin name', { name: undefined }],
+      ['con name en blanco', { name: '   ' }],
+      ['con name de más de 20 caracteres', { name: 'a'.repeat(21) }],
+      ['con un cardType que no existe', { cardType: 'otro' }],
+      ['con una propiedad extra', { roomId: 'otra' }],
+    ])('responde 400 %s', async (_name, changes) => {
+      await register({ ...player, ...changes }).expect(400);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si no hay una sala con ese código', async () => {
+      updateRoom(null);
+
+      await register(player).expect(404);
+    });
+
+    // Todavía no hay endpoints de `app` con PlayerGuard: se prueba el guard de
+    // la aplicación con tokens reales.
+    describe('PlayerGuard', () => {
+      const activate = (req: object) =>
+        app.get(PlayerGuard).canActivate({
+          switchToHttp: () => ({ getRequest: () => req }),
+        } as ExecutionContext);
+
+      it('acepta el token del registro', async () => {
+        updateRoom({ _id: roomId });
+        const { body: registered } = await register(player).expect(201);
+        roomModel.findOne.mockReturnValue({
+          lean: () => ({
+            exec: () =>
+              Promise.resolve({
+                _id: roomId,
+                players: [
+                  {
+                    _id: new Types.ObjectId(registered.player.id as string),
+                    name: 'Tomi',
+                    cardType: 'digital',
+                  },
+                ],
+              }),
+          }),
+        });
+        const req: Record<string, unknown> = {
+          headers: { authorization: `Bearer ${registered.token}` },
+        };
+
+        await expect(activate(req)).resolves.toBe(true);
+        expect(req.player).toEqual({
+          ...registered.player,
+          roomId: roomId.toString(),
+        });
+      });
+
+      it('rechaza el token del anfitrión', async () => {
+        const token = await jwt.signAsync({ sub: record._id.toString() });
+
+        await expect(
+          activate({ headers: { authorization: `Bearer ${token}` } }),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(roomModel.findOne).not.toHaveBeenCalled();
+      });
     });
   });
 });

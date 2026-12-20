@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Types, type HydratedDocument } from 'mongoose';
 import { User } from '../../users/schemas/user.schema';
 import { Game, GameSchema } from './game.schema';
+import { Player, PlayerSchema } from './player.schema';
 
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
 
@@ -17,6 +18,9 @@ export class Room {
 
   @Prop({ type: GameSchema, required: true })
   game!: Game;
+
+  @Prop({ type: [PlayerSchema], default: [] })
+  players!: Player[];
 }
 
 export type RoomDocument = HydratedDocument<Room>;

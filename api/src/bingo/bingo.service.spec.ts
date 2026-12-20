@@ -39,7 +39,11 @@ function playlist(overrides: Record<string, unknown> = {}) {
 describe('BingoService', () => {
   let service: BingoService;
   const youtube = { getPlaylist: vi.fn() };
-  const roomModel = { create: vi.fn(), findOne: vi.fn() };
+  const roomModel = {
+    create: vi.fn(),
+    findOne: vi.fn(),
+    findOneAndUpdate: vi.fn(),
+  };
 
   const savedCodes = () =>
     roomModel.create.mock.calls.map(([room]) => room.code as string);
@@ -200,6 +204,90 @@ describe('BingoService', () => {
         await expect(service.getRoom(hostId, id)).rejects.toBeInstanceOf(
           NotFoundException,
         );
+        expect(roomModel.findOne).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('addPlayer', () => {
+    const roomId = new Types.ObjectId();
+    const updateRoom = (room: object | null) =>
+      roomModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('suma al jugador a la sala que tiene el código', async () => {
+      updateRoom({ _id: roomId });
+
+      const result = await service.addPlayer('NIEVE', {
+        name: 'Tomi',
+        cardType: 'digital',
+      });
+
+      const [filter, update] = roomModel.findOneAndUpdate.mock.calls[0];
+      const { _id, ...saved } = update.$push.players;
+      expect(filter).toEqual({ code: 'NIEVE' });
+      expect(saved).toEqual({ name: 'Tomi', cardType: 'digital' });
+      expect(result).toEqual({
+        id: _id.toString(),
+        name: 'Tomi',
+        cardType: 'digital',
+        roomId: roomId.toString(),
+      });
+    });
+
+    it('responde 404 si no hay una sala con ese código', async () => {
+      updateRoom(null);
+
+      await expect(
+        service.addPlayer('NIEVE', { name: 'Tomi', cardType: 'digital' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('findPlayer', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('devuelve al jugador con el id de su sala', async () => {
+      findRoom({
+        _id: roomId,
+        players: [{ _id: playerId, name: 'Tomi', cardType: 'digital' }],
+      });
+
+      await expect(
+        service.findPlayer(roomId.toString(), playerId.toString()),
+      ).resolves.toEqual({
+        id: playerId.toString(),
+        name: 'Tomi',
+        cardType: 'digital',
+        roomId: roomId.toString(),
+      });
+      expect(roomModel.findOne).toHaveBeenCalledWith(
+        { _id: roomId, 'players._id': playerId },
+        { 'players.$': 1 },
+      );
+    });
+
+    it('devuelve null si la sala venció o el jugador no está en ella', async () => {
+      findRoom(null);
+
+      await expect(
+        service.findPlayer(roomId.toString(), playerId.toString()),
+      ).resolves.toBeNull();
+    });
+
+    it.each([
+      ['la sala', 'no-es-un-id', playerId.toString()],
+      ['el jugador', roomId.toString(), 'no-es-un-id'],
+    ])(
+      'devuelve null sin consultar la base si el id de %s no es válido',
+      async (_name, room, player) => {
+        await expect(service.findPlayer(room, player)).resolves.toBeNull();
         expect(roomModel.findOne).not.toHaveBeenCalled();
       },
     );

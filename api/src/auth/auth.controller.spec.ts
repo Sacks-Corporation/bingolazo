@@ -7,7 +7,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 describe('AuthController', () => {
   let controller: AuthController;
-  const auth = { loginWithGoogle: vi.fn() };
+  const auth = { loginWithGoogle: vi.fn(), registerPlayer: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -30,6 +30,15 @@ describe('AuthController', () => {
       result,
     );
     expect(auth.loginWithGoogle).toHaveBeenCalledWith('fake-code');
+  });
+
+  it('registra al jugador y devuelve su token', async () => {
+    const dto = { code: 'NIEVE', name: 'Tomi', cardType: 'digital' } as const;
+    const result = { token: 'fake-jwt', player: { id: 'player-1' } };
+    auth.registerPlayer.mockResolvedValue(result);
+
+    await expect(controller.registerPlayer(dto)).resolves.toBe(result);
+    expect(auth.registerPlayer).toHaveBeenCalledWith(dto);
   });
 
   it('me devuelve solo los campos públicos del usuario', () => {

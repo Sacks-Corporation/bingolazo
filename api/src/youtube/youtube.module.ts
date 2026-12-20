@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
+import { SessionModule } from '../auth/session.module';
 import { UsersModule } from '../users/users.module';
 import { YoutubeController } from './youtube.controller';
 import { YoutubeService } from './youtube.service';
 
 @Module({
-  imports: [AuthModule, UsersModule],
+  imports: [SessionModule, UsersModule],
   controllers: [YoutubeController],
   providers: [YoutubeService],
   exports: [YoutubeService],

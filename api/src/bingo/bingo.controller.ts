@@ -22,7 +22,8 @@ import { CreateRoomDto } from './dto/create-room.dto';
 export class BingoController {
   constructor(private readonly bingo: BingoService) {}
 
-  // El guard va en el método: los jugadores de `app` no tienen sesión.
+  // Los guards van en el método: los endpoints de `web` usan JwtAuthGuard y los
+  // de `app`, PlayerGuard.
   @Post('rooms')
   @UseGuards(JwtAuthGuard)
   createRoom(

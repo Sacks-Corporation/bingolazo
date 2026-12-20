@@ -12,6 +12,7 @@ import type { CreateRoomDto } from './dto/create-room.dto';
 import type { GameDuration } from './game-settings';
 import { generateRoomCode } from './room-code';
 import type { Game } from './schemas/game.schema';
+import type { CardType, Player } from './schemas/player.schema';
 import { Room } from './schemas/room.schema';
 
 // Los primeros intentos usan una palabra sola; el resto le agrega un número.
@@ -31,6 +32,22 @@ export interface RoomSummary {
   playlistTitle: string;
   videoCount: number;
   duration: GameDuration;
+}
+
+/** Lo que se muestra de un jugador. */
+export interface PlayerSummary {
+  id: string;
+  name: string;
+  cardType: CardType;
+}
+
+/** Un jugador y la sala a la que pertenece. */
+export interface PlayerSession extends PlayerSummary {
+  roomId: string;
+}
+
+function toPlayerSummary({ _id, name, cardType }: Player): PlayerSummary {
+  return { id: _id.toString(), name, cardType };
 }
 
 function toRoomResult(room: Room & { _id: Types.ObjectId }): RoomResult {
@@ -88,6 +105,53 @@ export class BingoService {
     const { playlistTitle, videoCount, duration } = room.game;
 
     return { code: room.code, playlistTitle, videoCount, duration };
+  }
+
+  /** Suma un jugador a la sala que tiene ese código. */
+  async addPlayer(
+    code: string,
+    { name, cardType }: Pick<Player, 'name' | 'cardType'>,
+  ): Promise<PlayerSession> {
+    const player: Player = { _id: new Types.ObjectId(), name, cardType };
+    const room = await this.roomModel
+      .findOneAndUpdate(
+        { code },
+        { $push: { players: player } },
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
+
+    if (!room) {
+      throw new NotFoundException('La sala no existe o ya venció.');
+    }
+
+    return { ...toPlayerSummary(player), roomId: room._id.toString() };
+  }
+
+  /** Un jugador de una sala, o `null` si la sala o el jugador ya no están. */
+  async findPlayer(
+    roomId: string,
+    playerId: string,
+  ): Promise<PlayerSession | null> {
+    if (!isObjectIdOrHexString(roomId) || !isObjectIdOrHexString(playerId)) {
+      return null;
+    }
+
+    // `players.$` trae solo al jugador buscado.
+    const room = await this.roomModel
+      .findOne(
+        {
+          _id: new Types.ObjectId(roomId),
+          'players._id': new Types.ObjectId(playerId),
+        },
+        { 'players.$': 1 },
+      )
+      .lean()
+      .exec();
+    const player = room?.players[0];
+
+    return player ? { ...toPlayerSummary(player), roomId } : null;
   }
 
   // La playlist pudo cambiar desde que la web la mostró.

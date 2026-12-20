@@ -1,7 +1,9 @@
+import { NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BingoService } from '../bingo/bingo.service';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 import { GoogleAuthService } from './google-auth.service';
@@ -19,6 +21,7 @@ describe('AuthService', () => {
   const googleAuth = { exchangeCode: vi.fn() };
   const users = { upsertFromGoogle: vi.fn() };
   const jwt = { signAsync: vi.fn() };
+  const bingo = { addPlayer: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -28,6 +31,7 @@ describe('AuthService', () => {
         { provide: GoogleAuthService, useValue: googleAuth },
         { provide: UsersService, useValue: users },
         { provide: JwtService, useValue: jwt },
+        { provide: BingoService, useValue: bingo },
       ],
     }).compile();
 
@@ -98,5 +102,41 @@ describe('AuthService', () => {
     await expect(service.loginWithGoogle('fake-code')).rejects.toBe(error);
     expect(users.upsertFromGoogle).not.toHaveBeenCalled();
     expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+
+  describe('registerPlayer', () => {
+    const registration = {
+      code: 'NIEVE',
+      name: 'Tomi',
+      cardType: 'digital',
+    } as const;
+
+    it('suma al jugador a la sala y le da un token, sin crear un usuario', async () => {
+      const player = { id: 'player-1', name: 'Tomi', cardType: 'digital' };
+      bingo.addPlayer.mockResolvedValue({ ...player, roomId: 'room-1' });
+      jwt.signAsync.mockResolvedValue('fake-jwt');
+
+      await expect(service.registerPlayer(registration)).resolves.toEqual({
+        token: 'fake-jwt',
+        player,
+      });
+      expect(bingo.addPlayer).toHaveBeenCalledWith('NIEVE', {
+        name: 'Tomi',
+        cardType: 'digital',
+      });
+      expect(jwt.signAsync).toHaveBeenCalledWith(
+        { sub: 'player-1', roomId: 'room-1' },
+        { audience: 'player', expiresIn: 24 * 60 * 60 },
+      );
+      expect(users.upsertFromGoogle).not.toHaveBeenCalled();
+    });
+
+    it('propaga el error sin dar un token si la sala no existe', async () => {
+      const error = new NotFoundException();
+      bingo.addPlayer.mockRejectedValue(error);
+
+      await expect(service.registerPlayer(registration)).rejects.toBe(error);
+      expect(jwt.signAsync).not.toHaveBeenCalled();
+    });
   });
 });

@@ -54,6 +54,35 @@ describe('RoomSchema', () => {
     await expect(document.validate()).rejects.toHaveProperty(['errors', field]);
   });
 
+  it('empieza sin jugadores y les da un _id al agregarlos', async () => {
+    expect(new RoomModel(room).players).toHaveLength(0);
+
+    const document = new RoomModel({
+      ...room,
+      players: [{ name: 'Tomi', cardType: 'digital' }],
+    });
+
+    await expect(document.validate()).resolves.toBeUndefined();
+    expect(document.players[0]._id).toBeInstanceOf(Types.ObjectId);
+  });
+
+  it.each([
+    ['name', undefined],
+    ['name', 'a'.repeat(21)],
+    ['cardType', undefined],
+    ['cardType', 'otro'],
+  ])('rechaza un jugador con %s = %j', async (field, value) => {
+    const document = new RoomModel({
+      ...room,
+      players: [{ name: 'Tomi', cardType: 'digital', [field]: value }],
+    });
+
+    await expect(document.validate()).rejects.toHaveProperty([
+      'errors',
+      `players.0.${field}`,
+    ]);
+  });
+
   it('declara el código único y el borrado automático', () => {
     const indexes = RoomSchema.indexes();
 
