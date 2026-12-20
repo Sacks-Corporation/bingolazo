@@ -7,6 +7,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { toAuthPlayer, type AuthPlayer } from './auth-player';
 import { toAuthUser, type AuthUser } from './auth-user';
 import {
   AuthService,
@@ -19,6 +20,7 @@ import {
   JwtAuthGuard,
   type AuthenticatedRequest,
 } from './guards/jwt-auth.guard';
+import { PlayerGuard, type PlayerRequest } from './guards/player.guard';
 
 @Controller('auth')
 export class AuthController {
@@ -34,6 +36,12 @@ export class AuthController {
   @Post('app/register')
   registerPlayer(@Body() dto: RegisterPlayerDto): Promise<PlayerAuthResult> {
     return this.auth.registerPlayer(dto);
+  }
+
+  @Get('app/me')
+  @UseGuards(PlayerGuard)
+  mePlayer(@Req() request: PlayerRequest): AuthPlayer {
+    return toAuthPlayer(request.player);
   }
 
   @Get('me')

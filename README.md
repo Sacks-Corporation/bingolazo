@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (por ahora de ejemplo, falta conectarlo con la API) y el botón "Iniciar" (todavía sin efecto); `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (por ahora de ejemplo, falta conectarlo con la API) y el botón "Iniciar" (todavía sin efecto); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
@@ -46,7 +46,7 @@ El deploy todavía no está hecho (GitHub Actions y Render quedan para otras tar
 - web: `https://sacks-corporation.github.io/bingolazo/web/`
 - app: `https://sacks-corporation.github.io/bingolazo/app/`
 
-Al compilar y en `vite preview`, cada cliente usa como `base` de Vite `/bingolazo/web/` o `/bingolazo/app/`; en desarrollo, `/`. Las rutas usan `#` (por ejemplo `.../app/#/ruta`), porque GitHub Pages no reenvía las rutas profundas a `index.html`.
+Al compilar y en `vite preview`, cada cliente usa como `base` de Vite `/bingolazo/web/` o `/bingolazo/app/`; en desarrollo, `/`. GitHub Pages no reenvía las rutas profundas a `index.html`: por eso `web/` usa rutas con `#` (por ejemplo `.../web/#/login`) y `app/`, que no lleva `#`, genera al compilar un `.html` por cada ruta de `app/src/router/paths.ts` (`register.html` responde en `.../app/register`). En `app/`, una dirección que no existe muestra el 404 de GitHub.
 
 ### API en Render
 
@@ -64,7 +64,7 @@ Ruta de health check: `/health` (responde `{ "status": "ok" }`; solo indica que 
 
 En desarrollo los clientes llaman a `/api` y Vite (también en `vite preview`) reenvía esas llamadas a `http://localhost:3000` quitando el prefijo `/api`. Así el navegador solo habla con Vite y funciona también desde un celular, donde `localhost` apuntaría al propio teléfono. Las rutas de la API no llevan prefijo.
 
-El QR de la sala apunta a `<VITE_APP_URL>/#/register?code=<CÓDIGO>`; la ruta `/register` de `app/` todavía no existe. Para probar `app/` desde el celular, conectalo a la misma red que la PC y abrí `http://<IP de la PC>:5174` (puede que el firewall de Windows pida permitir Node.js).
+El QR de la sala apunta a `<VITE_APP_URL>/register?code=<CÓDIGO>`. Para probar `app/` desde el celular, conectalo a la misma red que la PC y abrí `http://<IP de la PC>:5174` (puede que el firewall de Windows pida permitir Node.js).
 
 En producción hay que definir `VITE_API_URL` (en los clientes, al compilarlos) y `CORS_ORIGINS` (en la API, con los orígenes de web y app). En el build de GitHub Pages de `web/` también hay que definir `VITE_GOOGLE_CLIENT_ID` y `VITE_APP_URL`.
 
@@ -90,7 +90,9 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 
 `GET /bingo/rooms/:id` (con sesión) devuelve lo mínimo para la sala de espera: `{ code, playlistTitle, videoCount, duration }`. El título y la cantidad de videos se copian de la playlist al crear la sala, para no volver a consultar YouTube. Responde 404 si la sala no existe, venció o es de otro anfitrión.
 
-`POST /auth/app/register` (público) suma un jugador a una sala a partir de `{ code, name, cardType }` y devuelve `{ token, player }`. `name` lleva hasta 20 caracteres y `cardType` es `digital` o `physical`. No crea un usuario: el jugador se guarda en `players`, dentro de la sala, y se borra con ella. Responde 404 si no hay una sala con ese código. El resto de los endpoints de `app/` llevan `PlayerGuard`, que pide ese token en `Authorization: Bearer <token>` y responde 401 si la sala venció o el jugador ya no está en ella. El token del anfitrión no sirve ahí.
+`POST /auth/app/register` (público) suma un jugador a una sala a partir de `{ code, name, cardType }` y devuelve `{ token, player }`, con `player` como `{ id, name, cardType, roomCode }`. `name` lleva hasta 20 caracteres y `cardType` es `digital` o `physical`. No crea un usuario: el jugador se guarda en `players`, dentro de la sala, y se borra con ella. Responde 404 si no hay una sala con ese código. El resto de los endpoints de `app/` llevan `PlayerGuard`, que pide ese token en `Authorization: Bearer <token>` y responde 401 si la sala venció o el jugador ya no está en ella. El token del anfitrión no sirve ahí.
+
+`GET /auth/app/me` (con el token del jugador) devuelve ese mismo `player`. `app/` guarda el token en `localStorage` y lo usa al abrirse para reconocer a quien ya entró: si recarga o vuelve a escanear el QR de su sala, no se registra de nuevo.
 
 Cada sala es un documento de la colección `rooms` con la partida en curso adentro, en `game`: lo que sobrevive a una revancha va en la sala y lo que se reinicia, en `game`. MongoDB borra las salas solas a las 24 horas de creadas.
 

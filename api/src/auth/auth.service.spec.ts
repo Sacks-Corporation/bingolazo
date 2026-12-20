@@ -112,7 +112,12 @@ describe('AuthService', () => {
     } as const;
 
     it('suma al jugador a la sala y le da un token, sin crear un usuario', async () => {
-      const player = { id: 'player-1', name: 'Tomi', cardType: 'digital' };
+      const player = {
+        id: 'player-1',
+        name: 'Tomi',
+        cardType: 'digital',
+        roomCode: 'NIEVE',
+      };
       bingo.addPlayer.mockResolvedValue({ ...player, roomId: 'room-1' });
       jwt.signAsync.mockResolvedValue('fake-jwt');
 

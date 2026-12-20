@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { BingoService, type PlayerSummary } from '../bingo/bingo.service';
+import { BingoService } from '../bingo/bingo.service';
 import { ROOM_TTL_SECONDS } from '../bingo/schemas/room.schema';
 import { UsersService } from '../users/users.service';
+import { toAuthPlayer, type AuthPlayer } from './auth-player';
 import { PLAYER_AUDIENCE } from './auth.constants';
 import { toAuthUser, type AuthUser } from './auth-user';
 import type { RegisterPlayerDto } from './dto/register-player.dto';
@@ -16,7 +17,7 @@ export interface AuthResult {
 /** Lo que recibe un jugador al entrar a una sala. */
 export interface PlayerAuthResult {
   token: string;
-  player: PlayerSummary;
+  player: AuthPlayer;
 }
 
 @Injectable()
@@ -47,16 +48,16 @@ export class AuthService {
     name,
     cardType,
   }: RegisterPlayerDto): Promise<PlayerAuthResult> {
-    const { roomId, ...player } = await this.bingo.addPlayer(code, {
+    const player = await this.bingo.addPlayer(code, {
       name,
       cardType,
     });
     // Lleva el id de la sala y no el código, que se reutiliza cuando vence.
     const token = await this.jwt.signAsync(
-      { sub: player.id, roomId },
+      { sub: player.id, roomId: player.roomId },
       { audience: PLAYER_AUDIENCE, expiresIn: ROOM_TTL_SECONDS },
     );
 
-    return { token, player };
+    return { token, player: toAuthPlayer(player) };
   }
 }

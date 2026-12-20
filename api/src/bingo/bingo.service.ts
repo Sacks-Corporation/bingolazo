@@ -44,6 +44,7 @@ export interface PlayerSummary {
 /** Un jugador y la sala a la que pertenece. */
 export interface PlayerSession extends PlayerSummary {
   roomId: string;
+  roomCode: string;
 }
 
 function toPlayerSummary({ _id, name, cardType }: Player): PlayerSummary {
@@ -126,7 +127,11 @@ export class BingoService {
       throw new NotFoundException('La sala no existe o ya venció.');
     }
 
-    return { ...toPlayerSummary(player), roomId: room._id.toString() };
+    return {
+      ...toPlayerSummary(player),
+      roomId: room._id.toString(),
+      roomCode: code,
+    };
   }
 
   /** Un jugador de una sala, o `null` si la sala o el jugador ya no están. */
@@ -145,13 +150,15 @@ export class BingoService {
           _id: new Types.ObjectId(roomId),
           'players._id': new Types.ObjectId(playerId),
         },
-        { 'players.$': 1 },
+        { code: 1, 'players.$': 1 },
       )
       .lean()
       .exec();
     const player = room?.players[0];
 
-    return player ? { ...toPlayerSummary(player), roomId } : null;
+    return player
+      ? { ...toPlayerSummary(player), roomId, roomCode: room.code }
+      : null;
   }
 
   // La playlist pudo cambiar desde que la web la mostró.

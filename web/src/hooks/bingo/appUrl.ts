@@ -9,7 +9,7 @@ export interface AppUrl {
 
 /**
  * Dirección de `app/` desde `VITE_APP_URL`, o `null` si falta o no es una URL
- * http(s) válida. Se arma con `#` porque `app/` usa rutas con hash.
+ * http(s) válida.
  */
 function parseAppUrl(value: string | undefined): AppUrl | null {
   if (!value) {
@@ -32,8 +32,7 @@ function parseAppUrl(value: string | undefined): AppUrl | null {
 
   return {
     display: `${url.host}${path}`,
-    registerUrl: (code) =>
-      `${base}/#/register?code=${encodeURIComponent(code)}`,
+    registerUrl: (code) => `${base}/register?code=${encodeURIComponent(code)}`,
   };
 }
 

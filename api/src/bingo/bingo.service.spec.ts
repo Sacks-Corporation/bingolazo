@@ -233,6 +233,7 @@ describe('BingoService', () => {
         name: 'Tomi',
         cardType: 'digital',
         roomId: roomId.toString(),
+        roomCode: 'NIEVE',
       });
     });
 
@@ -256,6 +257,7 @@ describe('BingoService', () => {
     it('devuelve al jugador con el id de su sala', async () => {
       findRoom({
         _id: roomId,
+        code: 'NIEVE',
         players: [{ _id: playerId, name: 'Tomi', cardType: 'digital' }],
       });
 
@@ -266,10 +268,11 @@ describe('BingoService', () => {
         name: 'Tomi',
         cardType: 'digital',
         roomId: roomId.toString(),
+        roomCode: 'NIEVE',
       });
       expect(roomModel.findOne).toHaveBeenCalledWith(
         { _id: roomId, 'players._id': playerId },
-        { 'players.$': 1 },
+        { code: 1, 'players.$': 1 },
       );
     });
 

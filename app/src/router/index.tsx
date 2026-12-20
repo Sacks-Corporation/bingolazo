@@ -1,16 +1,20 @@
-import { createHashRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { MobileLayout } from '../components/MobileLayout';
-import { Home } from '../pages/Home';
 import { NotFound } from '../pages/NotFound';
+import { Register } from '../pages/Register';
+import { PATHS } from './paths';
 
-// Rutas con `#`: GitHub Pages no reenvía las rutas profundas a index.html, y
-// web y app comparten dominio, así que un 404.html compartido no serviría.
-export const router = createHashRouter([
-  {
-    element: <MobileLayout />,
-    children: [
-      { path: '/', element: <Home /> },
-      { path: '*', element: <NotFound /> },
-    ],
-  },
-]);
+export const router = createBrowserRouter(
+  [
+    {
+      element: <MobileLayout />,
+      children: [
+        // Es la dirección que se escribe a mano: el registro pide el código.
+        { path: PATHS.home, element: <Navigate to={PATHS.register} replace /> },
+        { path: PATHS.register, element: <Register /> },
+        { path: '*', element: <NotFound /> },
+      ],
+    },
+  ],
+  { basename: import.meta.env.BASE_URL },
+);

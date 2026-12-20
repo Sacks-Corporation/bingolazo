@@ -5,7 +5,9 @@ Los dos clientes siguen la misma estructura. Los estilos se hacen con Tailwind C
 ## Carpetas dentro de `src/`
 
 - `api/`: la instancia de axios (una sola) y las llamadas a los endpoints, divididas por módulo.
-- `router/`: manejo de las rutas, con `createHashRouter` porque los clientes se publican en GitHub Pages.
+- `router/`: manejo de las rutas. Los clientes se publican en GitHub Pages, que no reenvía las rutas a `index.html`:
+  - `web/` usa `createHashRouter`.
+  - `app/` usa `createBrowserRouter`, sin `#`. Las rutas van en `router/paths.ts` y no llevan parámetros: al compilar se genera un `.html` por cada una.
 - `hooks/`: custom hooks, divididos por módulo.
 - `context/`: contextos de React. Como mínimo, el de auth.
 - `types/`: tipados, divididos por módulo.

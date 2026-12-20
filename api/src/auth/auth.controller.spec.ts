@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { PlayerGuard } from './guards/player.guard';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -16,6 +17,8 @@ describe('AuthController', () => {
       providers: [{ provide: AuthService, useValue: auth }],
     })
       .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(PlayerGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -39,6 +42,22 @@ describe('AuthController', () => {
 
     await expect(controller.registerPlayer(dto)).resolves.toBe(result);
     expect(auth.registerPlayer).toHaveBeenCalledWith(dto);
+  });
+
+  it('mePlayer devuelve al jugador sin el id de la sala', () => {
+    const player = {
+      id: 'player-1',
+      name: 'Tomi',
+      cardType: 'digital',
+      roomCode: 'NIEVE',
+    } as const;
+
+    expect(
+      controller.mePlayer({
+        headers: {},
+        player: { ...player, roomId: 'room-1' },
+      }),
+    ).toEqual(player);
   });
 
   it('me devuelve solo los campos públicos del usuario', () => {
