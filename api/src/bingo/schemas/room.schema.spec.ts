@@ -10,6 +10,8 @@ const room = {
   game: {
     status: 'waiting',
     playlistId: 'PL1',
+    playlistTitle: 'Navidad',
+    videoCount: 41,
     interval: 5,
     duration: 45,
     size: 4,
@@ -31,6 +33,9 @@ describe('RoomSchema', () => {
     ['duration', 50],
     ['size', 6],
     ['playlistId', undefined],
+    ['playlistTitle', undefined],
+    ['videoCount', undefined],
+    ['videoCount', 0],
   ])('rechaza game.%s = %j', async (field, value) => {
     const document = new RoomModel({
       ...room,

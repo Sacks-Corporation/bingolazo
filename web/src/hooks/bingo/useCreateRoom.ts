@@ -38,19 +38,19 @@ function getErrorMessage(error: unknown): string {
 }
 
 /**
- * Crea la sala. `onStalePlaylists` avisa que la lista de playlists quedó vieja:
- * se perdió el permiso de YouTube o la elegida ya no existe.
+ * Crea la sala y devuelve la que respondió la API, o `null` si falló (el
+ * motivo queda en `error`). `onStalePlaylists` avisa que la lista de playlists
+ * quedó vieja: se perdió el permiso de YouTube o la elegida ya no existe.
  */
 export function useCreateRoom(onStalePlaylists: () => void) {
-  const [room, setRoom] = useState<Room | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Dos clics seguidos pueden llegar antes de que el botón se deshabilite.
   const isPending = useRef(false);
 
-  const createRoom = async (setup: GameSetup) => {
+  const createRoom = async (setup: GameSetup): Promise<Room | null> => {
     if (isPending.current) {
-      return;
+      return null;
     }
 
     isPending.current = true;
@@ -58,7 +58,7 @@ export function useCreateRoom(onStalePlaylists: () => void) {
     setError(null);
 
     try {
-      setRoom(await postRoom(setup));
+      return await postRoom(setup);
     } catch (caught) {
       setError(getErrorMessage(caught));
 
@@ -68,6 +68,8 @@ export function useCreateRoom(onStalePlaylists: () => void) {
       if (status === 403 || status === 404) {
         onStalePlaylists();
       }
+
+      return null;
     } finally {
       isPending.current = false;
       setIsCreating(false);
@@ -75,9 +77,8 @@ export function useCreateRoom(onStalePlaylists: () => void) {
   };
 
   const reset = useCallback(() => {
-    setRoom(null);
     setError(null);
   }, []);
 
-  return { room, isCreating, error, createRoom, reset };
+  return { isCreating, error, createRoom, reset };
 }

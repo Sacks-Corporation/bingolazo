@@ -28,3 +28,24 @@ export interface Room {
   code: string;
   game: Game;
 }
+
+/** Lo que muestra la sala de espera. */
+export interface RoomSummary {
+  code: string;
+  playlistTitle: string;
+  videoCount: number;
+  duration: GameDuration;
+}
+
+/** `notFound`: la sala no existe, venció o es de otra persona. */
+export type RoomState =
+  | { status: 'loading' | 'notFound' | 'error' }
+  | { status: 'ready'; room: RoomSummary };
+
+export type CardType = 'digital' | 'physical';
+
+export interface Player {
+  id: string;
+  name: string;
+  cardType: CardType;
+}

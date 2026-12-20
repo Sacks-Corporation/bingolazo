@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y por ahora solo muestra su código; `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (por ahora de ejemplo, falta conectarlo con la API) y el botón "Iniciar" (todavía sin efecto); `app/` tiene solo una página provisoria y todavía no tiene ingreso. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
@@ -64,9 +64,9 @@ Ruta de health check: `/health` (responde `{ "status": "ok" }`; solo indica que 
 
 En desarrollo los clientes llaman a `/api` y Vite (también en `vite preview`) reenvía esas llamadas a `http://localhost:3000` quitando el prefijo `/api`. Así el navegador solo habla con Vite y funciona también desde un celular, donde `localhost` apuntaría al propio teléfono. Las rutas de la API no llevan prefijo.
 
-Para probar `app/` desde el celular, conectalo a la misma red que la PC y abrí `http://<IP de la PC>:5174` (puede que el firewall de Windows pida permitir Node.js).
+El QR de la sala apunta a `<VITE_APP_URL>/#/register?code=<CÓDIGO>`; la ruta `/register` de `app/` todavía no existe. Para probar `app/` desde el celular, conectalo a la misma red que la PC y abrí `http://<IP de la PC>:5174` (puede que el firewall de Windows pida permitir Node.js).
 
-En producción hay que definir `VITE_API_URL` (en los clientes, al compilarlos) y `CORS_ORIGINS` (en la API, con los orígenes de web y app). En el build de GitHub Pages de `web/` también hay que definir `VITE_GOOGLE_CLIENT_ID`.
+En producción hay que definir `VITE_API_URL` (en los clientes, al compilarlos) y `CORS_ORIGINS` (en la API, con los orígenes de web y app). En el build de GitHub Pages de `web/` también hay que definir `VITE_GOOGLE_CLIENT_ID` y `VITE_APP_URL`.
 
 ## Variables de entorno
 
@@ -76,6 +76,7 @@ Copiá el `.env.example` de cada workspace a `.env` para cambiar los valores por
 - `api/.env.example` también lleva `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` (64 caracteres hexadecimales) y `JWT_SECRET` (mínimo 32 caracteres), todas obligatorias: si falta alguna o no tiene el largo indicado, la API no arranca. Ver [Ingreso con Google](#ingreso-con-google).
 - `web/.env.example` y `app/.env.example`: `VITE_API_URL`, comentada: solo hace falta en producción o si la API está en otro host. Sin ella se usa el proxy `/api`.
 - `web/.env.example` también lleva `VITE_GOOGLE_CLIENT_ID`: el mismo ID de cliente que `GOOGLE_CLIENT_ID`. Es público, no es un secreto.
+- `web/.env.example` también lleva `VITE_APP_URL`: la dirección de `app/`, con o sin barra final, que va dentro del QR de la sala. En desarrollo, la IP de la PC en la red con el puerto 5174 (por ejemplo `http://192.168.0.10:5174`), nunca `localhost`: desde el celular apuntaría al propio teléfono. En producción, `https://sacks-corporation.github.io/bingolazo/app/`. Sin ella la sala muestra un aviso en lugar del QR.
 
 ## Base de datos
 
@@ -86,6 +87,8 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 ## Salas
 
 `POST /bingo/rooms` (con sesión) crea una sala a partir de `{ playlistId, interval, duration, size }` y devuelve `{ id, code, game }`. `interval` va de 3 a 15 segundos, `duration` es 30, 45 o 60 segundos y `size` es 3, 4 o 5 (cartones de 3 × 3 a 5 × 5). La playlist puede ser del usuario o de otro canal. Responde 404 si no existe o es privada de otro canal y 422 si es privada del usuario o no tiene videos suficientes para el cartón (9, 16 o 25), además del 403 y el 503 de YouTube.
+
+`GET /bingo/rooms/:id` (con sesión) devuelve lo mínimo para la sala de espera: `{ code, playlistTitle, videoCount, duration }`. El título y la cantidad de videos se copian de la playlist al crear la sala, para no volver a consultar YouTube. Responde 404 si la sala no existe, venció o es de otro anfitrión.
 
 Cada sala es un documento de la colección `rooms` con la partida en curso adentro, en `game`: lo que sobrevive a una revancha va en la sala y lo que se reinicia, en `game`. MongoDB borra las salas solas a las 24 horas de creadas.
 
@@ -114,7 +117,7 @@ En modo "Testing" el permiso de YouTube vence a los 7 días y hay que volver a i
 
 En desarrollo el ingreso funciona solo abriendo `web/` desde `http://localhost:5173`: Google no acepta como origen la IP de la red (por ejemplo `http://192.168.x.x:5173`).
 
-En Render hay que definir `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` y `JWT_SECRET`; en el build de GitHub Pages de `web/`, `VITE_GOOGLE_CLIENT_ID` (y `VITE_API_URL`).
+En Render hay que definir `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` y `JWT_SECRET`; en el build de GitHub Pages de `web/`, `VITE_GOOGLE_CLIENT_ID` (y `VITE_API_URL`; también `VITE_APP_URL`).
 
 ## Otros comandos
 

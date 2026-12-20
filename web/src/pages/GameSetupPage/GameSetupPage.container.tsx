@@ -1,6 +1,8 @@
+import { useNavigate } from 'react-router';
 import { useAuth } from '../../hooks/auth';
 import { useCreateRoom, useGameSetup } from '../../hooks/bingo';
 import { usePlaylistLink, usePlaylists } from '../../hooks/youtube';
+import { gameRoomSetupPath } from '../../router/paths';
 import type { GameSettings, GameSetup } from '../../types/bingo';
 import { GameSetupPage } from './GameSetupPage';
 
@@ -12,7 +14,8 @@ export function GameSetupPageContainer() {
   const playlistLink = usePlaylistLink(reload);
   const { playlistId, settings, setPlaylistId, updateSettings } =
     useGameSetup();
-  const { room, isCreating, error, createRoom, reset } = useCreateRoom(reload);
+  const navigate = useNavigate();
+  const { isCreating, error, createRoom, reset } = useCreateRoom(reload);
 
   // Al recargar, la playlist elegida puede haber dejado de estar disponible.
   const selected = playlists.find(({ id }) => id === playlistId);
@@ -23,14 +26,12 @@ export function GameSetupPageContainer() {
   let hint: string | null = null;
   if (error) {
     hint = error;
-  } else if (room) {
-    hint = `¡Sala creada! El código es ${room.code}.`;
   } else if (!setup && playlists.length > 0) {
     hint = CHOOSE_MESSAGE;
   }
 
-  // Un cambio en los ajustes habilita crear otra sala. Mientras se crea una no
-  // se aplican cambios, para que la sala coincida con lo que se ve.
+  // Un cambio en los ajustes limpia el error. Mientras se crea la sala no se
+  // aplican cambios, para que la sala coincida con lo que se ve.
   const changePlaylist = (id: string) => {
     if (!isCreating) {
       // La última elección manda: un link que se estaba buscando se descarta.
@@ -65,12 +66,7 @@ export function GameSetupPageContainer() {
       playlists={playlists}
       playlistId={selected?.id ?? null}
       settings={settings}
-      canCreate={
-        setup !== null &&
-        room === null &&
-        !isCreating &&
-        !playlistLink.isSearching
-      }
+      canCreate={setup !== null && !isCreating && !playlistLink.isSearching}
       isCreating={isCreating}
       hint={hint}
       hasError={error !== null}
@@ -84,7 +80,11 @@ export function GameSetupPageContainer() {
       onSettingsChange={changeSettings}
       onCreate={() => {
         if (setup) {
-          void createRoom(setup);
+          void createRoom(setup).then((room) => {
+            if (room) {
+              void navigate(gameRoomSetupPath(room.id));
+            }
+          });
         }
       }}
     />

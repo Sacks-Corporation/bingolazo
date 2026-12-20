@@ -36,7 +36,7 @@ describe('Bingo (e2e)', () => {
   let app: INestApplication;
   let authorization: string;
   const userModel = { findById: vi.fn() };
-  const roomModel = { create: vi.fn() };
+  const roomModel = { create: vi.fn(), findOne: vi.fn() };
   const youtube = { getPlaylist: vi.fn() };
 
   beforeAll(async () => {
@@ -142,6 +142,63 @@ describe('Bingo (e2e)', () => {
       youtube.getPlaylist.mockRejectedValue(error);
 
       await createRoom(body).expect(status);
+    });
+  });
+
+  describe('GET /bingo/rooms/:id', () => {
+    const roomId = new Types.ObjectId();
+    const getRoom = (id: string) =>
+      request(app.getHttpServer())
+        .get(`/bingo/rooms/${id}`)
+        .set('Authorization', authorization);
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('responde 200 solo con lo que muestra la sala de espera', async () => {
+      findRoom({
+        _id: roomId,
+        code: 'NIEVE',
+        hostId: user._id,
+        game: {
+          status: 'waiting',
+          ...body,
+          playlistTitle: 'Navidad',
+          videoCount: 41,
+        },
+      });
+
+      const response = await getRoom(roomId.toString()).expect(200);
+
+      expect(response.body).toEqual({
+        code: 'NIEVE',
+        playlistTitle: 'Navidad',
+        videoCount: 41,
+        duration: 45,
+      });
+      expect(roomModel.findOne).toHaveBeenCalledWith({
+        _id: roomId,
+        hostId: user._id,
+      });
+    });
+
+    it('responde 401 sin sesión', async () => {
+      await request(app.getHttpServer())
+        .get(`/bingo/rooms/${roomId.toString()}`)
+        .expect(401);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si no existe o es de otra persona', async () => {
+      findRoom(null);
+
+      await getRoom(roomId.toString()).expect(404);
+    });
+
+    it('responde 404 si el id no es válido', async () => {
+      await getRoom('no-es-un-id').expect(404);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
     });
   });
 });

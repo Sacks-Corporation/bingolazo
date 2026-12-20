@@ -7,7 +7,7 @@ import { BingoService } from './bingo.service';
 
 describe('BingoController', () => {
   let controller: BingoController;
-  const bingo = { createRoom: vi.fn() };
+  const bingo = { createRoom: vi.fn(), getRoom: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -48,5 +48,27 @@ describe('BingoController', () => {
       ),
     ).resolves.toBe(room);
     expect(bingo.createRoom).toHaveBeenCalledWith(id.toString(), dto);
+  });
+
+  it('busca la sala entre las del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    const room = { code: 'NIEVE' };
+    bingo.getRoom.mockResolvedValue(room);
+
+    await expect(
+      controller.getRoom(
+        {
+          headers: {},
+          user: {
+            _id: id,
+            googleId: 'google-sub-1',
+            email: 'ana@example.test',
+            name: 'Ana',
+          },
+        },
+        'room-1',
+      ),
+    ).resolves.toBe(room);
+    expect(bingo.getRoom).toHaveBeenCalledWith(id.toString(), 'room-1');
   });
 });

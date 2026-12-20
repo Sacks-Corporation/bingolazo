@@ -1,5 +1,6 @@
 import { createHashRouter, Navigate } from 'react-router';
 import { AuthRoute } from '../components/AuthRoute';
+import { GameRoomSetupPage } from '../pages/GameRoomSetupPage';
 import { GameSetupPage } from '../pages/GameSetupPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFound } from '../pages/NotFound';
@@ -11,7 +12,10 @@ export const router = createHashRouter([
   { path: PATHS.home, element: <Navigate to={PATHS.gameSetup} replace /> },
   {
     element: <AuthRoute requireSession />,
-    children: [{ path: PATHS.gameSetup, element: <GameSetupPage /> }],
+    children: [
+      { path: PATHS.gameSetup, element: <GameSetupPage /> },
+      { path: PATHS.gameRoomSetup, element: <GameRoomSetupPage /> },
+    ],
   },
   {
     element: <AuthRoute requireSession={false} />,

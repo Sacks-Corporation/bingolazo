@@ -1,13 +1,15 @@
 import {
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Types, type Model } from 'mongoose';
+import { isObjectIdOrHexString, Types, type Model } from 'mongoose';
 import { isDuplicateKeyError } from '../database/duplicate-key-error';
-import { YoutubeService } from '../youtube/youtube.service';
+import { YoutubeService, type Playlist } from '../youtube/youtube.service';
 import type { CreateRoomDto } from './dto/create-room.dto';
+import type { GameDuration } from './game-settings';
 import { generateRoomCode } from './room-code';
 import type { Game } from './schemas/game.schema';
 import { Room } from './schemas/room.schema';
@@ -16,11 +18,19 @@ import { Room } from './schemas/room.schema';
 export const WORD_ONLY_ATTEMPTS = 5;
 export const MAX_CODE_ATTEMPTS = 15;
 
-/** Lo único de la sala que sale por la API. */
+/** Lo que se devuelve al crear la sala. */
 export interface RoomResult {
   id: string;
   code: string;
-  game: Game;
+  game: Omit<Game, 'playlistTitle' | 'videoCount'>;
+}
+
+/** Lo mínimo para mostrar la sala de espera. */
+export interface RoomSummary {
+  code: string;
+  playlistTitle: string;
+  videoCount: number;
+  duration: GameDuration;
 }
 
 function toRoomResult(room: Room & { _id: Types.ObjectId }): RoomResult {
@@ -42,21 +52,49 @@ export class BingoService {
 
   /** Crea una sala con una partida lista para empezar. */
   async createRoom(hostId: string, dto: CreateRoomDto): Promise<RoomResult> {
-    await this.checkPlaylist(hostId, dto);
-
+    const playlist = await this.getUsablePlaylist(hostId, dto);
     const { playlistId, interval, duration, size } = dto;
 
     return this.saveWithFreeCode({
       hostId: new Types.ObjectId(hostId),
-      game: { status: 'waiting', playlistId, interval, duration, size },
+      game: {
+        status: 'waiting',
+        playlistId,
+        playlistTitle: playlist.title,
+        videoCount: playlist.videoCount,
+        interval,
+        duration,
+        size,
+      },
     });
   }
 
+  /** Datos de una sala del anfitrión. Las ajenas responden como inexistentes. */
+  async getRoom(hostId: string, roomId: string): Promise<RoomSummary> {
+    const room = isObjectIdOrHexString(roomId)
+      ? await this.roomModel
+          .findOne({
+            _id: new Types.ObjectId(roomId),
+            hostId: new Types.ObjectId(hostId),
+          })
+          .lean()
+          .exec()
+      : null;
+
+    if (!room) {
+      throw new NotFoundException('La sala no existe o ya venció.');
+    }
+
+    const { playlistTitle, videoCount, duration } = room.game;
+
+    return { code: room.code, playlistTitle, videoCount, duration };
+  }
+
   // La playlist pudo cambiar desde que la web la mostró.
-  private async checkPlaylist(
+  private async getUsablePlaylist(
     hostId: string,
     { playlistId, size }: CreateRoomDto,
-  ): Promise<void> {
+  ): Promise<Playlist> {
     const playlist = await this.youtube.getPlaylist(hostId, playlistId);
 
     if (playlist.privacy === 'private') {
@@ -72,6 +110,8 @@ export class BingoService {
         `La playlist tiene ${playlist.videoCount} videos y un cartón de ${size} × ${size} necesita al menos ${requiredSongs}.`,
       );
     }
+
+    return playlist;
   }
 
   // El índice único de `code` decide si está libre: consultarlo antes no

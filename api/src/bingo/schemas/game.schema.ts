@@ -23,6 +23,14 @@ export class Game {
   @Prop({ required: true })
   playlistId!: string;
 
+  // Copia de los datos de la playlist al crear la partida: así se pueden
+  // mostrar sin volver a consultar YouTube.
+  @Prop({ required: true })
+  playlistTitle!: string;
+
+  @Prop({ required: true, min: 1 })
+  videoCount!: number;
+
   @Prop({ required: true, min: MIN_INTERVAL, max: MAX_INTERVAL })
   interval!: number;
 

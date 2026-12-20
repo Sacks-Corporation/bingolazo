@@ -39,7 +39,7 @@ function playlist(overrides: Record<string, unknown> = {}) {
 describe('BingoService', () => {
   let service: BingoService;
   const youtube = { getPlaylist: vi.fn() };
-  const roomModel = { create: vi.fn() };
+  const roomModel = { create: vi.fn(), findOne: vi.fn() };
 
   const savedCodes = () =>
     roomModel.create.mock.calls.map(([room]) => room.code as string);
@@ -69,7 +69,11 @@ describe('BingoService', () => {
     const game = { status: 'waiting', ...dto };
     expect(youtube.getPlaylist).toHaveBeenCalledWith(hostId, 'PL1');
     expect(saved.hostId.toString()).toBe(hostId);
-    expect(saved.game).toEqual(game);
+    expect(saved.game).toEqual({
+      ...game,
+      playlistTitle: 'Navidad',
+      videoCount: 41,
+    });
     expect(ROOM_WORDS).toContain(saved.code);
     expect(result).toEqual({ id: expect.any(String), code: saved.code, game });
   });
@@ -146,5 +150,58 @@ describe('BingoService', () => {
 
     await expect(service.createRoom(hostId, dto)).rejects.toBe(error);
     expect(roomModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  describe('getRoom', () => {
+    const roomId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('devuelve solo lo que muestra la sala de espera', async () => {
+      findRoom({
+        _id: roomId,
+        code: 'NIEVE',
+        hostId: new Types.ObjectId(hostId),
+        game: {
+          status: 'waiting',
+          ...dto,
+          playlistTitle: 'Navidad',
+          videoCount: 41,
+        },
+      });
+
+      await expect(service.getRoom(hostId, roomId.toString())).resolves.toEqual(
+        {
+          code: 'NIEVE',
+          playlistTitle: 'Navidad',
+          videoCount: 41,
+          duration: 45,
+        },
+      );
+      expect(roomModel.findOne).toHaveBeenCalledWith({
+        _id: roomId,
+        hostId: new Types.ObjectId(hostId),
+      });
+    });
+
+    it('responde 404 si no existe, venció o es de otra persona', async () => {
+      findRoom(null);
+
+      await expect(
+        service.getRoom(hostId, roomId.toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it.each(['setup', 'doce-letras!', ''])(
+      'responde 404 sin consultar la base si el id es %j',
+      async (id) => {
+        await expect(service.getRoom(hostId, id)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+        expect(roomModel.findOne).not.toHaveBeenCalled();
+      },
+    );
   });
 });
