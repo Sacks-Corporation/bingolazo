@@ -1,7 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { MobileLayout } from '../components/MobileLayout';
-import { NotFound } from '../pages/NotFound';
-import { Register } from '../pages/Register';
+import { NotFoundPage } from '../pages/NotFoundPage';
+import { RegisterPage } from '../pages/RegisterPage';
 import { PATHS } from './paths';
 
 export const router = createBrowserRouter(
@@ -11,8 +11,8 @@ export const router = createBrowserRouter(
       children: [
         // Es la dirección que se escribe a mano: el registro pide el código.
         { path: PATHS.home, element: <Navigate to={PATHS.register} replace /> },
-        { path: PATHS.register, element: <Register /> },
-        { path: '*', element: <NotFound /> },
+        { path: PATHS.register, element: <RegisterPage /> },
+        { path: '*', element: <NotFoundPage /> },
       ],
     },
   ],

@@ -4,7 +4,7 @@ import { GamePage } from '../pages/GamePage';
 import { GameRoomSetupPage } from '../pages/GameRoomSetupPage';
 import { GameSetupPage } from '../pages/GameSetupPage';
 import { LoginPage } from '../pages/LoginPage';
-import { NotFound } from '../pages/NotFound';
+import { NotFoundPage } from '../pages/NotFoundPage';
 import { PATHS } from './paths';
 
 // Rutas con `#`: GitHub Pages no reenvía las rutas profundas a index.html, y
@@ -23,5 +23,5 @@ export const router = createHashRouter([
     element: <AuthRoute requireSession={false} />,
     children: [{ path: PATHS.login, element: <LoginPage /> }],
   },
-  { path: '*', element: <NotFound /> },
+  { path: '*', element: <NotFoundPage /> },
 ]);

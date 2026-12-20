@@ -1,8 +1,8 @@
 import { useSearchParams } from 'react-router';
 import { useAuth } from '../../hooks/auth';
-import { Register } from './Register';
+import { RegisterPage } from './RegisterPage';
 
-export function RegisterContainer() {
+export function RegisterPageContainer() {
   const [searchParams] = useSearchParams();
   const { player, isLoading, sessionError, retry } = useAuth();
 
@@ -13,7 +13,7 @@ export function RegisterContainer() {
     player && (!code || code === player.roomCode) ? player : null;
 
   return (
-    <Register
+    <RegisterPage
       code={code}
       player={currentPlayer}
       isLoading={isLoading}

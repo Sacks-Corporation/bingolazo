@@ -3,7 +3,7 @@ import { RegisterForm } from './RegisterForm';
 import { RegisterMessage } from './RegisterMessage';
 import { WaitingRoom } from './WaitingRoom';
 
-interface RegisterProps {
+interface RegisterPageProps {
   /** Código que trae el QR, o vacío. */
   code: string;
   /** El jugador, si ya entró a esta sala. */
@@ -13,13 +13,13 @@ interface RegisterProps {
   onRetry: () => void;
 }
 
-export function Register({
+export function RegisterPage({
   code,
   player,
   isLoading,
   sessionError,
   onRetry,
-}: RegisterProps) {
+}: RegisterPageProps) {
   const roomCode = player?.roomCode ?? code;
 
   return (

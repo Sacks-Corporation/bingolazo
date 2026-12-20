@@ -24,14 +24,16 @@ Cada componente y cada página es una carpeta con tres archivos:
 - `Componente.container.tsx`: toda la lógica (estado, hooks, llamadas a la API, handlers). Renderiza `Componente.tsx` y le pasa todo por props.
 - `Componente.tsx`: solo el JSX y las props que recibe del container.
 
+Las páginas terminan en `Page` (`RegisterPage`, `GameBoardPage`, `NotFoundPage`): la carpeta, los archivos y el componente. Sus componentes propios no llevan el sufijo.
+
 Los componentes propios de una página van directamente dentro de la carpeta de esa página, sin una carpeta `components/` intermedia, y siguen el mismo esquema:
 
 ```
 pages/
-  Register/
+  RegisterPage/
     index.tsx
-    Register.container.tsx
-    Register.tsx
+    RegisterPage.container.tsx
+    RegisterPage.tsx
     RegisterForm/
       index.tsx
       RegisterForm.container.tsx
@@ -39,16 +41,16 @@ pages/
 ```
 
 ```tsx
-// pages/Register/index.tsx
-export { RegisterContainer as Register } from './Register.container';
+// pages/RegisterPage/index.tsx
+export { RegisterPageContainer as RegisterPage } from './RegisterPage.container';
 
-// pages/Register/Register.container.tsx
-import { Register } from './Register';
+// pages/RegisterPage/RegisterPage.container.tsx
+import { RegisterPage } from './RegisterPage';
 
-export function RegisterContainer() {
+export function RegisterPageContainer() {
   const { register, isLoading } = useRegister();
 
-  return <Register isLoading={isLoading} onSubmit={register} />;
+  return <RegisterPage isLoading={isLoading} onSubmit={register} />;
 }
 ```
 
