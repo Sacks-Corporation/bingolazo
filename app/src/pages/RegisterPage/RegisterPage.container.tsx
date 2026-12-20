@@ -15,10 +15,19 @@ export function RegisterPageContainer() {
   const currentPlayer =
     player && (!code || code === player.roomCode) ? player : null;
 
-  // Con la partida empezada, el cartón digital sale de la sala de espera. El
-  // físico se queda hasta que exista su pantalla (#17).
-  if (currentPlayer?.cardType === 'digital' && isGameStarted) {
-    return <Navigate to={PATHS.gameBoard} replace />;
+  // Con la partida empezada se sale de la sala de espera: al cartón digital o,
+  // con cartón físico, al botón de bingo.
+  if (currentPlayer && isGameStarted) {
+    return (
+      <Navigate
+        to={
+          currentPlayer.cardType === 'digital'
+            ? PATHS.gameBoard
+            : PATHS.bingoButton
+        }
+        replace
+      />
+    );
   }
 
   return (

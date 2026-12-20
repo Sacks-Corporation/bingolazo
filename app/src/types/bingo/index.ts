@@ -21,5 +21,15 @@ export interface ServerToClientEvents {
   'game-started': () => void;
 }
 
-// Los jugadores no le mandan nada a la API por el WebSocket.
-export type ClientToServerEvents = Record<string, never>;
+/** La respuesta (ack) de la API a un mensaje del jugador. */
+export interface AckResponse {
+  ok: boolean;
+}
+
+/** Lo que manda el jugador a la API por el WebSocket. */
+export interface ClientToServerEvents {
+  /** Canta bingo: la API se lo avisa al anfitrión. */
+  bingo: (ack: (response: AckResponse) => void) => void;
+  /** Se equivocó: la API le avisa al anfitrión que no hay bingo. */
+  'cancel-bingo': (ack: (response: AckResponse) => void) => void;
+}

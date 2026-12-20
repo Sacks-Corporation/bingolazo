@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { MobileLayout } from '../components/MobileLayout';
+import { BingoButtonPage } from '../pages/BingoButtonPage';
 import { GameBoardPage } from '../pages/GameBoardPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { RegisterPage } from '../pages/RegisterPage';
@@ -14,6 +15,7 @@ export const router = createBrowserRouter(
         { path: PATHS.home, element: <Navigate to={PATHS.register} replace /> },
         { path: PATHS.register, element: <RegisterPage /> },
         { path: PATHS.gameBoard, element: <GameBoardPage /> },
+        { path: PATHS.bingoButton, element: <BingoButtonPage /> },
         { path: '*', element: <NotFoundPage /> },
       ],
     },

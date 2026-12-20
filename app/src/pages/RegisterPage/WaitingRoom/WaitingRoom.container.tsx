@@ -6,8 +6,7 @@ interface WaitingRoomContainerProps {
 }
 
 // PROVISORIO: no está en el diseño. Es lo que se ve después de entrar, hasta
-// que empieza la partida: ahí el cartón digital pasa a su pantalla (#16). El
-// físico se queda acá hasta que exista el botón de bingo (#17).
+// que empieza la partida: ahí se pasa al cartón digital o al botón de bingo.
 export function WaitingRoomContainer({ player }: WaitingRoomContainerProps) {
   return (
     <WaitingRoom

@@ -5,4 +5,5 @@ export const PATHS = {
   home: '/',
   register: '/register',
   gameBoard: '/game-board',
+  bingoButton: '/bingo-button',
 } as const;

@@ -1,5 +1,5 @@
 import type { GameSize } from '../../types/bingo';
-import { BingoOverlay } from './BingoOverlay';
+import { BingoOverlay, type BingoCallStatus } from './BingoOverlay';
 import { BoardMessage } from './BoardMessage';
 import { CardInfo } from './CardInfo';
 import { RotateHint } from './RotateHint';
@@ -16,8 +16,10 @@ type GameBoardPageProps =
       tiles: Tile[];
       markedCount: number;
       isWon: boolean;
+      bingoCall: BingoCallStatus;
       onToggle: (songId: string) => void;
       onDismissWin: () => void;
+      onRetryBingo: () => void;
     };
 
 export function GameBoardPage(props: GameBoardPageProps) {
@@ -51,7 +53,12 @@ export function GameBoardPage(props: GameBoardPageProps) {
             />
           </div>
           {props.isWon && (
-            <BingoOverlay name={props.name} onDismiss={props.onDismissWin} />
+            <BingoOverlay
+              name={props.name}
+              status={props.bingoCall}
+              onRetry={props.onRetryBingo}
+              onDismiss={props.onDismissWin}
+            />
           )}
         </>
       )}

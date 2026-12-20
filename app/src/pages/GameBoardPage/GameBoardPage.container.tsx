@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Navigate } from 'react-router';
 import { useAuth } from '../../hooks/auth';
-import { getSongName, useCard, useMarkedSongs } from '../../hooks/bingo';
+import {
+  getSongName,
+  useBingoCall,
+  useCard,
+  useMarkedSongs,
+} from '../../hooks/bingo';
 import { PATHS } from '../../router/paths';
 import { GameBoardPage } from './GameBoardPage';
 
@@ -10,6 +15,7 @@ export function GameBoardPageContainer() {
   const isDigital = player?.cardType === 'digital';
   const { state, retry } = useCard(isDigital ? player.id : null);
   const { markedIds, toggle } = useMarkedSongs(player?.id ?? null);
+  const bingoCall = useBingoCall();
   // Cerrar el aviso de BINGO dura hasta que se vuelve a tocar el cartón.
   const [isWinDismissed, setIsWinDismissed] = useState(false);
 
@@ -47,10 +53,28 @@ export function GameBoardPageContainer() {
       tiles={tiles}
       markedCount={markedCount}
       isWon={markedCount === tiles.length && !isWinDismissed}
+      bingoCall={
+        bingoCall.isPending
+          ? 'pending'
+          : bingoCall.error === 'call'
+            ? 'error'
+            : 'sent'
+      }
       onToggle={(songId) => {
+        const nextCount = markedCount + (marked.has(songId) ? -1 : 1);
+
         toggle(songId);
         setIsWinDismissed(false);
+
+        // Con el cartón completo se canta bingo solo; si después se desmarca
+        // una canción, ya no hay bingo y se cancela el aviso.
+        if (nextCount === tiles.length) {
+          bingoCall.call();
+        } else if (bingoCall.isCalled) {
+          bingoCall.cancel();
+        }
       }}
+      onRetryBingo={bingoCall.call}
       onDismissWin={() => setIsWinDismissed(true)}
     />
   );
