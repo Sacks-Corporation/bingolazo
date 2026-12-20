@@ -11,6 +11,7 @@ describe('BingoController', () => {
     createRoom: vi.fn(),
     getRoom: vi.fn(),
     getPlayers: vi.fn(),
+    startGame: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -96,5 +97,24 @@ describe('BingoController', () => {
       ),
     ).resolves.toBe(players);
     expect(bingo.getPlayers).toHaveBeenCalledWith(id.toString(), 'room-1');
+  });
+
+  it('inicia la partida de una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    bingo.startGame.mockResolvedValue(undefined);
+
+    await controller.startGame(
+      {
+        headers: {},
+        user: {
+          _id: id,
+          googleId: 'google-sub-1',
+          email: 'ana@example.test',
+          name: 'Ana',
+        },
+      },
+      'room-1',
+    );
+    expect(bingo.startGame).toHaveBeenCalledWith(id.toString(), 'room-1');
   });
 });

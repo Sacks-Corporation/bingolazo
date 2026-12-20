@@ -1,5 +1,6 @@
 import { createHashRouter, Navigate } from 'react-router';
 import { AuthRoute } from '../components/AuthRoute';
+import { GamePage } from '../pages/GamePage';
 import { GameRoomSetupPage } from '../pages/GameRoomSetupPage';
 import { GameSetupPage } from '../pages/GameSetupPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -15,6 +16,7 @@ export const router = createHashRouter([
     children: [
       { path: PATHS.gameSetup, element: <GameSetupPage /> },
       { path: PATHS.gameRoomSetup, element: <GameRoomSetupPage /> },
+      { path: PATHS.game, element: <GamePage /> },
     ],
   },
   {

@@ -4,3 +4,4 @@ export { useCreateRoom } from './useCreateRoom';
 export { useGameSetup } from './useGameSetup';
 export { usePlayers } from './usePlayers';
 export { useRoom } from './useRoom';
+export { useStartGame } from './useStartGame';

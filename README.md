@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar" (todavía sin efecto); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar", que empieza la partida y pasa a la pantalla del juego (`#/game/<id>`, en construcción); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
@@ -91,6 +91,8 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 `GET /bingo/rooms/:id` (con sesión) devuelve lo mínimo para la sala de espera: `{ code, playlistTitle, videoCount, duration }`. El título y la cantidad de videos se copian de la playlist al crear la sala, para no volver a consultar YouTube. Responde 404 si la sala no existe, venció o es de otro anfitrión.
 
 `GET /bingo/rooms/:id/players` (con sesión) devuelve los jugadores de la sala en orden de llegada, como `[{ id, name, cardType }]`, con los mismos 404 que el endpoint anterior. La base es la fuente de verdad: `web/` pide la lista al abrir la sala de espera, al recargar y en cada reconexión, así que no se pierde nadie.
+
+`POST /bingo/rooms/:id/start` (con sesión, sin body) inicia la partida: pasa `game.status` de `waiting` a `playing` y responde 204. Si ya estaba en juego también responde 204, sin cambiar nada. Responde 409 si todavía no entró ningún jugador o la partida ya terminó, y los mismos 404 que los endpoints anteriores.
 
 `POST /auth/app/register` (público) suma un jugador a una sala a partir de `{ code, name, cardType }` y devuelve `{ token, player }`, con `player` como `{ id, name, cardType, roomCode }`. `name` lleva hasta 20 caracteres y `cardType` es `digital` o `physical`. No crea un usuario: el jugador se guarda en `players`, dentro de la sala, y se borra con ella. Responde 404 si no hay una sala con ese código. El resto de los endpoints de `app/` llevan `PlayerGuard`, que pide ese token en `Authorization: Bearer <token>` y responde 401 si la sala venció o el jugador ya no está en ella. El token del anfitrión no sirve ahí.
 

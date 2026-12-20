@@ -1,5 +1,6 @@
-import { useParams } from 'react-router';
-import { appUrl, usePlayers, useRoom } from '../../hooks/bingo';
+import { useNavigate, useParams } from 'react-router';
+import { appUrl, usePlayers, useRoom, useStartGame } from '../../hooks/bingo';
+import { gamePath } from '../../router/paths';
 import { GameRoomSetupPage } from './GameRoomSetupPage';
 import { RoomMessage } from './RoomMessage';
 
@@ -7,6 +8,8 @@ export function GameRoomSetupPageContainer() {
   const { id = '' } = useParams();
   const { state, reload } = useRoom(id);
   const { players, isLoading: isLoadingPlayers } = usePlayers(id);
+  const { isStarting, error, startGame } = useStartGame(id);
+  const navigate = useNavigate();
 
   if (state.status !== 'ready') {
     return <RoomMessage status={state.status} onReload={reload} />;
@@ -15,7 +18,11 @@ export function GameRoomSetupPageContainer() {
   const { code, playlistTitle, videoCount, duration } = state.room;
 
   const handleStart = () => {
-    // Sin efecto por ahora: falta el endpoint para iniciar la partida.
+    void startGame().then((started) => {
+      if (started) {
+        void navigate(gamePath(id));
+      }
+    });
   };
 
   return (
@@ -27,7 +34,9 @@ export function GameRoomSetupPageContainer() {
       appUrl={appUrl}
       players={players}
       isLoadingPlayers={isLoadingPlayers}
-      canStart={players.length > 0}
+      canStart={players.length > 0 && !isStarting}
+      isStarting={isStarting}
+      startError={error}
       onStart={handleStart}
     />
   );

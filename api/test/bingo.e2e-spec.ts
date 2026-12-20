@@ -274,6 +274,60 @@ describe('Bingo (e2e)', () => {
     });
   });
 
+  describe('POST /bingo/rooms/:id/start', () => {
+    const roomId = new Types.ObjectId();
+    const startGame = (id: string) =>
+      request(app.getHttpServer())
+        .post(`/bingo/rooms/${id}/start`)
+        .set('Authorization', authorization);
+    const query = (room: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(room) }),
+    });
+
+    it('responde 204 y pasa la partida a playing', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+
+      const response = await startGame(roomId.toString()).expect(204);
+
+      expect(response.body).toEqual({});
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: roomId, hostId: user._id }),
+        { $set: { 'game.status': 'playing' } },
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      [204, 'ya estaba en juego', 'playing'],
+      [409, 'no tiene jugadores', 'waiting'],
+      [409, 'ya terminó', 'finished'],
+    ])('responde %i si la partida %s', async (code, _name, status) => {
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
+      roomModel.findOne.mockReturnValue(query({ game: { status } }));
+
+      await startGame(roomId.toString()).expect(code);
+    });
+
+    it('responde 401 sin sesión', async () => {
+      await request(app.getHttpServer())
+        .post(`/bingo/rooms/${roomId.toString()}/start`)
+        .expect(401);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si no existe o es de otra persona', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
+      roomModel.findOne.mockReturnValue(query(null));
+
+      await startGame(roomId.toString()).expect(404);
+    });
+
+    it('responde 404 si el id no es válido', async () => {
+      await startGame('no-es-un-id').expect(404);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
   describe('WebSocket', () => {
     const roomA = new Types.ObjectId();
     const roomB = new Types.ObjectId();

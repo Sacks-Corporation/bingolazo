@@ -13,6 +13,8 @@ interface GameRoomSetupPageProps {
   players: Player[];
   isLoadingPlayers: boolean;
   canStart: boolean;
+  isStarting: boolean;
+  startError: string | null;
   onStart: () => void;
 }
 
@@ -25,6 +27,8 @@ export function GameRoomSetupPage({
   players,
   isLoadingPlayers,
   canStart,
+  isStarting,
+  startError,
   onStart,
 }: GameRoomSetupPageProps) {
   return (
@@ -50,6 +54,7 @@ export function GameRoomSetupPage({
             <button
               type="button"
               disabled={!canStart}
+              aria-busy={isStarting}
               onClick={onStart}
               className="flex h-[84px] flex-none cursor-pointer items-center justify-center gap-4 rounded-full bg-danger-light px-6 font-display text-[32px] font-extrabold text-white transition-colors hover:bg-danger focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-danger-light lg:short:h-16"
             >
@@ -63,10 +68,16 @@ export function GameRoomSetupPage({
               >
                 <path d="M7 4.5v15l12-7.5z" />
               </svg>
-              Iniciar
+              {isStarting ? 'Iniciando…' : 'Iniciar'}
             </button>
-            <p className="text-center text-base text-mist-dark">
-              Un clic y el juego corre solo. Podés pausar cuando quieras.
+            <p
+              aria-live="polite"
+              className={`text-center text-base ${
+                startError ? 'font-semibold text-danger-soft' : 'text-mist-dark'
+              }`}
+            >
+              {startError ??
+                'Un clic y el juego corre solo. Podés pausar cuando quieras.'}
             </p>
           </div>
         </section>

@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
@@ -301,6 +302,71 @@ describe('BingoService', () => {
       await expect(
         service.isHostOfRoom(hostId, roomId.toString()),
       ).rejects.toBe(error);
+    });
+  });
+
+  describe('startGame', () => {
+    const roomId = new Types.ObjectId();
+    const updateRoom = (room: object | null) =>
+      roomModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('pasa a playing solo si es del anfitrión, está en espera y hay jugadores', async () => {
+      updateRoom({ _id: roomId });
+
+      await service.startGame(hostId, roomId.toString());
+
+      const [filter, update] = roomModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        _id: roomId,
+        hostId: new Types.ObjectId(hostId),
+        'game.status': 'waiting',
+        'players.0': { $exists: true },
+      });
+      expect(update).toEqual({ $set: { 'game.status': 'playing' } });
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('no falla si la partida ya estaba en juego', async () => {
+      updateRoom(null);
+      findRoom({ _id: roomId, game: { status: 'playing' } });
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['no hay jugadores', 'waiting', 'Todavía no entró ningún jugador.'],
+      ['la partida ya terminó', 'finished', 'La partida ya terminó.'],
+    ])('responde 409 si %s', async (_name, status, message) => {
+      updateRoom(null);
+      findRoom({ _id: roomId, game: { status } });
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).rejects.toThrow(new ConflictException(message));
+    });
+
+    it('responde 404 si no existe, venció o es de otra persona', async () => {
+      updateRoom(null);
+      findRoom(null);
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('responde 404 sin consultar la base si el id no es válido', async () => {
+      await expect(service.startGame(hostId, 'setup')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 

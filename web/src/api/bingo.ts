@@ -15,6 +15,10 @@ export async function getRoom(id: string): Promise<RoomSummary> {
   return data;
 }
 
+export async function startGame(id: string): Promise<void> {
+  await api.post(`/bingo/rooms/${encodeURIComponent(id)}/start`);
+}
+
 export async function getPlayers(id: string): Promise<Player[]> {
   const { data } = await api.get<Player[]>(
     `/bingo/rooms/${encodeURIComponent(id)}/players`,

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Req,
@@ -50,5 +52,15 @@ export class BingoController {
     @Param('id') id: string,
   ): Promise<PlayerSummary[]> {
     return this.bingo.getPlayers(request.user._id.toString(), id);
+  }
+
+  @Post('rooms/:id/start')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  startGame(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
+    return this.bingo.startGame(request.user._id.toString(), id);
   }
 }

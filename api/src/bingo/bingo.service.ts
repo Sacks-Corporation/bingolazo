@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -111,6 +112,50 @@ export class BingoService {
     }
 
     return room.players.map(toPlayerSummary);
+  }
+
+  /**
+   * Inicia la partida de una sala del anfitrión. Si ya estaba en juego no hace
+   * nada: así se puede repetir el pedido cuando se pierde la respuesta.
+   */
+  async startGame(hostId: string, roomId: string): Promise<void> {
+    if (!isObjectIdOrHexString(roomId)) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    // Las condiciones van en el filtro para que comprobar y cambiar el estado
+    // sea una sola operación. `players.0` existe si hay al menos un jugador.
+    const started = await this.roomModel
+      .findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(roomId),
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'waiting',
+          'players.0': { $exists: true },
+        },
+        { $set: { 'game.status': 'playing' } },
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
+
+    if (started) {
+      return;
+    }
+
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    if (room.game.status === 'finished') {
+      throw new ConflictException('La partida ya terminó.');
+    }
+
+    if (room.game.status === 'waiting') {
+      throw new ConflictException('Todavía no entró ningún jugador.');
+    }
   }
 
   /** Si la sala existe y es de ese anfitrión. No lanza si no. */
