@@ -1,6 +1,5 @@
 import {
   Injectable,
-  NotFoundException,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -53,17 +52,12 @@ export class BingoService {
     });
   }
 
-  // La playlist pudo cambiar desde que la web la listó.
+  // La playlist pudo cambiar desde que la web la mostró.
   private async checkPlaylist(
     hostId: string,
     { playlistId, size }: CreateRoomDto,
   ): Promise<void> {
-    const playlists = await this.youtube.getPlaylists(hostId);
-    const playlist = playlists.find(({ id }) => id === playlistId);
-
-    if (!playlist) {
-      throw new NotFoundException('La playlist no existe o no es tuya.');
-    }
+    const playlist = await this.youtube.getPlaylist(hostId, playlistId);
 
     if (playlist.privacy === 'private') {
       throw new UnprocessableEntityException(

@@ -1,6 +1,6 @@
 import { useAuth } from '../../hooks/auth';
 import { useCreateRoom, useGameSetup } from '../../hooks/bingo';
-import { usePlaylists } from '../../hooks/youtube';
+import { usePlaylistLink, usePlaylists } from '../../hooks/youtube';
 import type { GameSettings, GameSetup } from '../../types/bingo';
 import { GameSetupPage } from './GameSetupPage';
 
@@ -8,7 +8,8 @@ const CHOOSE_MESSAGE = 'Elegí una playlist para crear la sala.';
 
 export function GameSetupPageContainer() {
   const { logout } = useAuth();
-  const { status, playlists, reload } = usePlaylists();
+  const { status, playlists, addPlaylist, reload } = usePlaylists();
+  const playlistLink = usePlaylistLink(reload);
   const { playlistId, settings, setPlaylistId, updateSettings } =
     useGameSetup();
   const { room, isCreating, error, createRoom, reset } = useCreateRoom(reload);
@@ -32,9 +33,23 @@ export function GameSetupPageContainer() {
   // se aplican cambios, para que la sala coincida con lo que se ve.
   const changePlaylist = (id: string) => {
     if (!isCreating) {
+      // La última elección manda: un link que se estaba buscando se descarta.
+      playlistLink.cancel();
       reset();
       setPlaylistId(id);
     }
+  };
+
+  const addFromLink = async (link: string) => {
+    const playlist = await playlistLink.search(link);
+
+    if (playlist) {
+      addPlaylist(playlist);
+      reset();
+      setPlaylistId(playlist.id);
+    }
+
+    return playlist;
   };
 
   const changeSettings = (changes: Partial<GameSettings>) => {
@@ -50,11 +65,20 @@ export function GameSetupPageContainer() {
       playlists={playlists}
       playlistId={selected?.id ?? null}
       settings={settings}
-      canCreate={setup !== null && room === null && !isCreating}
+      canCreate={
+        setup !== null &&
+        room === null &&
+        !isCreating &&
+        !playlistLink.isSearching
+      }
       isCreating={isCreating}
       hint={hint}
       hasError={error !== null}
+      isSearchingLink={playlistLink.isSearching}
+      linkError={playlistLink.error}
       onPlaylistChange={changePlaylist}
+      onLinkSearch={addFromLink}
+      onLinkClear={playlistLink.cancel}
       onReload={reload}
       onReconnect={logout}
       onSettingsChange={changeSettings}

@@ -15,7 +15,10 @@ function isPlayable({ privacy, videoCount }: Playlist): boolean {
   return privacy !== 'private' && videoCount > 0;
 }
 
-/** Playlists del usuario que se pueden usar en una partida. */
+/**
+ * Playlists que se pueden usar en una partida: las del usuario y las que sume
+ * con un link. Recargar descarta las sumadas.
+ */
 export function usePlaylists() {
   const [state, setState] = useState(LOADING);
   const [attempt, setAttempt] = useState(0);
@@ -54,5 +57,16 @@ export function usePlaylists() {
     setAttempt((current) => current + 1);
   }, []);
 
-  return { ...state, reload };
+  /** Suma una playlist al principio de la lista, sin repetirla. */
+  const addPlaylist = useCallback((playlist: Playlist) => {
+    setState(({ status, playlists }) => ({
+      status,
+      playlists: [
+        playlist,
+        ...playlists.filter(({ id }) => id !== playlist.id),
+      ],
+    }));
+  }, []);
+
+  return { ...state, addPlaylist, reload };
 }

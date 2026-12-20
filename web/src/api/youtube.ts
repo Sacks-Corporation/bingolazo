@@ -6,3 +6,9 @@ export async function getPlaylists(): Promise<Playlist[]> {
 
   return data;
 }
+
+export async function getPlaylist(id: string): Promise<Playlist> {
+  const { data } = await api.get<Playlist>(`/youtube/playlists/${id}`);
+
+  return data;
+}

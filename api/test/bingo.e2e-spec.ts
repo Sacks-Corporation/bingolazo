@@ -1,5 +1,6 @@
 import {
   ForbiddenException,
+  NotFoundException,
   ServiceUnavailableException,
   type INestApplication,
 } from '@nestjs/common';
@@ -36,7 +37,7 @@ describe('Bingo (e2e)', () => {
   let authorization: string;
   const userModel = { findById: vi.fn() };
   const roomModel = { create: vi.fn() };
-  const youtube = { getPlaylists: vi.fn() };
+  const youtube = { getPlaylist: vi.fn() };
 
   beforeAll(async () => {
     testApp = await createTestApp({}, {}, (builder) =>
@@ -64,9 +65,12 @@ describe('Bingo (e2e)', () => {
     userModel.findById.mockReturnValue({
       lean: () => ({ exec: () => Promise.resolve(user) }),
     });
-    youtube.getPlaylists.mockResolvedValue([
-      { id: 'PL1', title: 'Navidad', videoCount: 41, privacy: 'unlisted' },
-    ]);
+    youtube.getPlaylist.mockResolvedValue({
+      id: 'PL1',
+      title: 'Navidad',
+      videoCount: 41,
+      privacy: 'unlisted',
+    });
     roomModel.create.mockImplementation((room: object) =>
       Promise.resolve({ _id: new Types.ObjectId(), __v: 0, ...room }),
     );
@@ -109,18 +113,23 @@ describe('Bingo (e2e)', () => {
       ['con una propiedad extra', { status: 'playing' }],
     ])('responde 400 %s', async (_name, changes) => {
       await createRoom({ ...body, ...changes }).expect(400);
-      expect(youtube.getPlaylists).not.toHaveBeenCalled();
+      expect(youtube.getPlaylist).not.toHaveBeenCalled();
       expect(roomModel.create).not.toHaveBeenCalled();
     });
 
     it('responde 404 si la playlist no existe', async () => {
+      youtube.getPlaylist.mockRejectedValue(new NotFoundException());
+
       await createRoom({ ...body, playlistId: 'OTRA' }).expect(404);
     });
 
     it('responde 422 si la playlist no alcanza para el cartón', async () => {
-      youtube.getPlaylists.mockResolvedValue([
-        { id: 'PL1', title: 'Corta', videoCount: 10, privacy: 'public' },
-      ]);
+      youtube.getPlaylist.mockResolvedValue({
+        id: 'PL1',
+        title: 'Corta',
+        videoCount: 10,
+        privacy: 'public',
+      });
 
       await createRoom(body).expect(422);
       expect(roomModel.create).not.toHaveBeenCalled();
@@ -130,7 +139,7 @@ describe('Bingo (e2e)', () => {
       [403, 'no está conectado', new ForbiddenException()],
       [503, 'no está disponible', new ServiceUnavailableException()],
     ])('responde %i si YouTube %s', async (status, _name, error) => {
-      youtube.getPlaylists.mockRejectedValue(error);
+      youtube.getPlaylist.mockRejectedValue(error);
 
       await createRoom(body).expect(status);
     });

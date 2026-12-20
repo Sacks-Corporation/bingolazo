@@ -85,7 +85,7 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 
 ## Salas
 
-`POST /bingo/rooms` (con sesión) crea una sala a partir de `{ playlistId, interval, duration, size }` y devuelve `{ id, code, game }`. `interval` va de 3 a 15 segundos, `duration` es 30, 45 o 60 segundos y `size` es 3, 4 o 5 (cartones de 3 × 3 a 5 × 5). Responde 404 si la playlist no es del usuario y 422 si es privada o no tiene videos suficientes para el cartón (9, 16 o 25), además del 403 y el 503 de YouTube.
+`POST /bingo/rooms` (con sesión) crea una sala a partir de `{ playlistId, interval, duration, size }` y devuelve `{ id, code, game }`. `interval` va de 3 a 15 segundos, `duration` es 30, 45 o 60 segundos y `size` es 3, 4 o 5 (cartones de 3 × 3 a 5 × 5). La playlist puede ser del usuario o de otro canal. Responde 404 si no existe o es privada de otro canal y 422 si es privada del usuario o no tiene videos suficientes para el cartón (9, 16 o 25), además del 403 y el 503 de YouTube.
 
 Cada sala es un documento de la colección `rooms` con la partida en curso adentro, en `game`: lo que sobrevive a una revancha va en la sala y lo que se reinicia, en `game`. MongoDB borra las salas solas a las 24 horas de creadas.
 
@@ -93,7 +93,7 @@ Cada sala es un documento de la colección `rooms` con la partida en curso adent
 
 Es la única forma de ingresar. `web/` abre el popup de Google Identity Services y manda el código de autorización a `POST /auth/google`; la API lo canjea con Google, crea o actualiza al usuario y devuelve un JWT propio (dura 7 días) que `web/` guarda en `localStorage`. `GET /auth/me` devuelve el usuario de la sesión. Se piden los permisos `openid`, `email`, `profile` y `youtube.readonly` (solo lectura).
 
-`GET /youtube/playlists` devuelve las playlists propias del usuario, incluidas las privadas (que el reproductor no puede usar). YouTube no permite listar las que guardó de otros canales. Para leerlas, la API guarda el refresh token de Google cifrado con `GOOGLE_TOKEN_KEY`. Responde 403 si hay que volver a ingresar con Google (no se dio el permiso, venció o se revocó) y 503 si YouTube no está disponible.
+`GET /youtube/playlists` devuelve las playlists propias del usuario, incluidas las privadas (que el reproductor no puede usar). YouTube no permite listar las que guardó de otros canales; para usar una de esas se pega su link en `web/`, que la busca con `GET /youtube/playlists/:id` (404 si no existe o es privada de otro canal). Para leerlas, la API guarda el refresh token de Google cifrado con `GOOGLE_TOKEN_KEY`. Los dos endpoints responden 403 si hay que volver a ingresar con Google (no se dio el permiso, venció o se revocó) y 503 si YouTube no está disponible.
 
 ### Crear el cliente OAuth en Google Cloud
 

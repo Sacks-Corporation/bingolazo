@@ -1,5 +1,6 @@
 import type { GameSettings } from '../../types/bingo';
 import type { Playlist, PlaylistsStatus } from '../../types/youtube';
+import { PlaylistLinkField } from './PlaylistLinkField';
 import { PlaylistPicker } from './PlaylistPicker';
 import { SettingsPanel } from './SettingsPanel';
 import { SetupHeader } from './SetupHeader';
@@ -13,7 +14,11 @@ interface GameSetupPageProps {
   isCreating: boolean;
   hint: string | null;
   hasError: boolean;
+  isSearchingLink: boolean;
+  linkError: string | null;
   onPlaylistChange: (playlistId: string) => void;
+  onLinkSearch: (link: string) => Promise<Playlist | null>;
+  onLinkClear: () => void;
   onReload: () => void;
   onReconnect: () => void;
   onSettingsChange: (changes: Partial<GameSettings>) => void;
@@ -29,7 +34,11 @@ export function GameSetupPage({
   isCreating,
   hint,
   hasError,
+  isSearchingLink,
+  linkError,
   onPlaylistChange,
+  onLinkSearch,
+  onLinkClear,
   onReload,
   onReconnect,
   onSettingsChange,
@@ -59,6 +68,17 @@ export function GameSetupPage({
             onReload={onReload}
             onReconnect={onReconnect}
           />
+
+          {/* Sin YouTube tampoco se puede buscar un link. */}
+          {(status === 'loading' || status === 'ready') && (
+            <PlaylistLinkField
+              isDisabled={status === 'loading' || isCreating}
+              isSearching={isSearchingLink}
+              error={linkError}
+              onSearch={onLinkSearch}
+              onClear={onLinkClear}
+            />
+          )}
         </section>
 
         <SettingsPanel

@@ -127,4 +127,69 @@ describe('YouTube (e2e)', () => {
 
     await getPlaylists().expect(503);
   });
+
+  describe('GET /youtube/playlists/:id', () => {
+    const getPlaylist = (id: string) =>
+      request(app.getHttpServer())
+        .get(`/youtube/playlists/${id}`)
+        .set('Authorization', authorization);
+
+    it('responde 200 con la playlist', async () => {
+      youtubeRequest.mockResolvedValue({
+        data: {
+          items: [
+            {
+              id: 'PL_otro-canal',
+              snippet: { title: 'Villancicos' },
+              contentDetails: { itemCount: 24 },
+              status: { privacyStatus: 'public' },
+            },
+          ],
+        },
+      });
+
+      const response = await getPlaylist('PL_otro-canal').expect(200);
+
+      expect(response.body).toEqual({
+        id: 'PL_otro-canal',
+        title: 'Villancicos',
+        videoCount: 24,
+        privacy: 'public',
+      });
+    });
+
+    it.each([
+      ['con varios ids', 'PL1,PL2'],
+      ['con caracteres inválidos', 'PL1%20x'],
+      ['demasiado largo', 'P'.repeat(101)],
+    ])('responde 400 %s', async (_name, id) => {
+      await getPlaylist(id).expect(400);
+      expect(youtubeRequest).not.toHaveBeenCalled();
+    });
+
+    it('responde 401 sin sesión', async () => {
+      await request(app.getHttpServer())
+        .get('/youtube/playlists/PL1')
+        .expect(401);
+      expect(youtubeRequest).not.toHaveBeenCalled();
+    });
+
+    it('responde 403 si el usuario no conectó YouTube', async () => {
+      storedToken = undefined;
+
+      await getPlaylist('PL1').expect(403);
+    });
+
+    it('responde 404 si la playlist no existe', async () => {
+      youtubeRequest.mockResolvedValue({ data: { items: [] } });
+
+      await getPlaylist('PL1').expect(404);
+    });
+
+    it('responde 503 si YouTube no está disponible', async () => {
+      youtubeRequest.mockRejectedValue({ response: { status: 500, data: {} } });
+
+      await getPlaylist('PL1').expect(503);
+    });
+  });
 });

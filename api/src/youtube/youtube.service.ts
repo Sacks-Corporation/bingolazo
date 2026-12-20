@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,7 @@ import { UsersService } from '../users/users.service';
 const PLAYLISTS_URL = 'https://www.googleapis.com/youtube/v3/playlists';
 // El máximo que acepta YouTube por página.
 const PAGE_SIZE = 50;
+const PLAYLIST_PARTS = 'snippet,contentDetails,status';
 
 export type PlaylistPrivacy = 'public' | 'unlisted' | 'private';
 
@@ -80,13 +82,7 @@ export class YoutubeService {
    * de otros canales.
    */
   async getPlaylists(userId: string): Promise<Playlist[]> {
-    const refreshToken = await this.users.getYoutubeRefreshToken(userId);
-
-    if (!refreshToken) {
-      throw this.notConnected();
-    }
-
-    const client = this.createClient(refreshToken);
+    const client = await this.connect(userId);
     const playlists: Playlist[] = [];
     let pageToken: string | undefined;
 
@@ -95,7 +91,7 @@ export class YoutubeService {
         const { data } = await client.request<YoutubePlaylistPage>({
           url: PLAYLISTS_URL,
           params: {
-            part: 'snippet,contentDetails,status',
+            part: PLAYLIST_PARTS,
             mine: true,
             maxResults: PAGE_SIZE,
             ...(pageToken && { pageToken }),
@@ -117,8 +113,46 @@ export class YoutubeService {
     return playlists;
   }
 
+  /**
+   * Una playlist por su id, propia o de otro canal. Las privadas de otros
+   * canales son indistinguibles de las que no existen.
+   */
+  async getPlaylist(userId: string, playlistId: string): Promise<Playlist> {
+    const client = await this.connect(userId);
+    let items: YoutubePlaylist[] | undefined;
+
+    try {
+      const { data } = await client.request<YoutubePlaylistPage>({
+        url: PLAYLISTS_URL,
+        params: { part: PLAYLIST_PARTS, id: playlistId },
+      });
+      items = data.items;
+    } catch (error) {
+      const reason = getReason(error);
+
+      if (reason !== 'playlistNotFound' && reason !== 'playlistForbidden') {
+        throw this.toHttpException(error);
+      }
+    }
+
+    // YouTube acepta varios ids separados por comas: solo vale el exacto.
+    const item = items?.find(({ id }) => id === playlistId);
+
+    if (!item) {
+      throw new NotFoundException('La playlist no existe o es privada.');
+    }
+
+    return toPlaylist(item);
+  }
+
   // Un cliente por pedido: guarda las credenciales de un usuario puntual.
-  private createClient(refreshToken: string): OAuth2Client {
+  private async connect(userId: string): Promise<OAuth2Client> {
+    const refreshToken = await this.users.getYoutubeRefreshToken(userId);
+
+    if (!refreshToken) {
+      throw this.notConnected();
+    }
+
     const client = new OAuth2Client({
       clientId: this.google.clientId,
       clientSecret: this.google.clientSecret,

@@ -60,7 +60,7 @@ export function PlaylistPickerContainer({
     };
   } else if (status === 'ready' && playlists.length === 0) {
     message = {
-      text: 'No encontramos playlists para usar. Creá una en YouTube que sea pública o no listada y tenga videos.',
+      text: 'No encontramos playlists tuyas para usar. Creá una en YouTube que sea pública o no listada y tenga videos, o pegá un link acá abajo.',
       isError: false,
       action: 'Actualizar',
       onAction: onReload,

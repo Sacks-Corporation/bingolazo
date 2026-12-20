@@ -38,7 +38,7 @@ function playlist(overrides: Record<string, unknown> = {}) {
 
 describe('BingoService', () => {
   let service: BingoService;
-  const youtube = { getPlaylists: vi.fn() };
+  const youtube = { getPlaylist: vi.fn() };
   const roomModel = { create: vi.fn() };
 
   const savedCodes = () =>
@@ -46,7 +46,7 @@ describe('BingoService', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    youtube.getPlaylists.mockResolvedValue([playlist()]);
+    youtube.getPlaylist.mockResolvedValue(playlist());
     roomModel.create.mockImplementation((room: object) =>
       Promise.resolve({ _id: new Types.ObjectId(), __v: 0, ...room }),
     );
@@ -67,24 +67,15 @@ describe('BingoService', () => {
 
     const [saved] = roomModel.create.mock.calls[0];
     const game = { status: 'waiting', ...dto };
-    expect(youtube.getPlaylists).toHaveBeenCalledWith(hostId);
+    expect(youtube.getPlaylist).toHaveBeenCalledWith(hostId, 'PL1');
     expect(saved.hostId.toString()).toBe(hostId);
     expect(saved.game).toEqual(game);
     expect(ROOM_WORDS).toContain(saved.code);
     expect(result).toEqual({ id: expect.any(String), code: saved.code, game });
   });
 
-  it('responde 404 si la playlist no es del usuario', async () => {
-    youtube.getPlaylists.mockResolvedValue([playlist({ id: 'OTRA' })]);
-
-    await expect(service.createRoom(hostId, dto)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    expect(roomModel.create).not.toHaveBeenCalled();
-  });
-
   it('responde 422 si la playlist es privada', async () => {
-    youtube.getPlaylists.mockResolvedValue([playlist({ privacy: 'private' })]);
+    youtube.getPlaylist.mockResolvedValue(playlist({ privacy: 'private' }));
 
     await expect(service.createRoom(hostId, dto)).rejects.toBeInstanceOf(
       UnprocessableEntityException,
@@ -99,26 +90,26 @@ describe('BingoService', () => {
   ] as const)(
     'un cartón de tamaño %i necesita al menos %i videos',
     async (size, required) => {
-      youtube.getPlaylists.mockResolvedValue([
+      youtube.getPlaylist.mockResolvedValue(
         playlist({ videoCount: required - 1 }),
-      ]);
+      );
       await expect(
         service.createRoom(hostId, { ...dto, size }),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
       expect(roomModel.create).not.toHaveBeenCalled();
 
-      youtube.getPlaylists.mockResolvedValue([
-        playlist({ videoCount: required }),
-      ]);
+      youtube.getPlaylist.mockResolvedValue(playlist({ videoCount: required }));
       await expect(
         service.createRoom(hostId, { ...dto, size }),
       ).resolves.toMatchObject({ game: { size } });
     },
   );
 
-  it('propaga el error si YouTube no está conectado', async () => {
-    const error = new ForbiddenException();
-    youtube.getPlaylists.mockRejectedValue(error);
+  it.each([
+    ['la playlist no existe', new NotFoundException()],
+    ['YouTube no está conectado', new ForbiddenException()],
+  ])('propaga el error si %s', async (_name, error) => {
+    youtube.getPlaylist.mockRejectedValue(error);
 
     await expect(service.createRoom(hostId, dto)).rejects.toBe(error);
     expect(roomModel.create).not.toHaveBeenCalled();

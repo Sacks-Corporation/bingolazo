@@ -1,5 +1,6 @@
 import {
   ForbiddenException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -172,5 +173,79 @@ describe('YoutubeService', () => {
 
     await expect(service.getPlaylists('user-1')).rejects.toThrow();
     expect(String(logged.mock.calls[0][0])).toContain('accessNotConfigured');
+  });
+
+  describe('getPlaylist', () => {
+    it('devuelve la playlist pedida por id, aunque sea de otro canal', async () => {
+      request.mockResolvedValue({ data: { items: [item('PL1')] } });
+
+      await expect(service.getPlaylist('user-1', 'PL1')).resolves.toEqual({
+        id: 'PL1',
+        title: 'Playlist PL1',
+        thumbnail: 'https://example.test/PL1-medium.jpg',
+        videoCount: 41,
+        privacy: 'unlisted',
+      });
+      expect(setCredentials).toHaveBeenCalledWith({
+        refresh_token: 'fake-refresh',
+      });
+      expect(request).toHaveBeenCalledWith({
+        url: 'https://www.googleapis.com/youtube/v3/playlists',
+        params: { part: 'snippet,contentDetails,status', id: 'PL1' },
+      });
+    });
+
+    it.each([
+      ['no hay resultados', { data: { items: [] } }],
+      ['la respuesta no trae items', { data: {} }],
+      ['el id no es el exacto', { data: { items: [item('PL2')] } }],
+    ])('responde 404 si %s', async (_name, response) => {
+      request.mockResolvedValue(response);
+
+      await expect(service.getPlaylist('user-1', 'PL1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it.each([
+      [404, 'playlistNotFound'],
+      [403, 'playlistForbidden'],
+    ])('responde 404 ante un %i %s de YouTube', async (status, reason) => {
+      request.mockRejectedValue(youtubeError(status, reason));
+
+      await expect(service.getPlaylist('user-1', 'PL1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('responde 403 sin llamar a YouTube si el usuario no lo conectó', async () => {
+      users.getYoutubeRefreshToken.mockResolvedValue(null);
+
+      await expect(service.getPlaylist('user-1', 'PL1')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        403,
+        'el permiso venció',
+        { response: { status: 400, data: { error: 'invalid_grant' } } },
+        ForbiddenException,
+      ],
+      [
+        503,
+        'se agotó la cuota',
+        youtubeError(403, 'quotaExceeded'),
+        ServiceUnavailableException,
+      ],
+    ])('responde %i si %s', async (_status, _name, error, expected) => {
+      request.mockRejectedValue(error);
+
+      await expect(service.getPlaylist('user-1', 'PL1')).rejects.toBeInstanceOf(
+        expected,
+      );
+    });
   });
 });
