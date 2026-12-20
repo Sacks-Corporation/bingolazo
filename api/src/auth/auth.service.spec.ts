@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BingoGateway } from '../bingo/bingo.gateway';
 import { BingoService } from '../bingo/bingo.service';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
@@ -22,6 +23,7 @@ describe('AuthService', () => {
   const users = { upsertFromGoogle: vi.fn() };
   const jwt = { signAsync: vi.fn() };
   const bingo = { addPlayer: vi.fn() };
+  const gateway = { notifyPlayerJoined: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -32,6 +34,7 @@ describe('AuthService', () => {
         { provide: UsersService, useValue: users },
         { provide: JwtService, useValue: jwt },
         { provide: BingoService, useValue: bingo },
+        { provide: BingoGateway, useValue: gateway },
       ],
     }).compile();
 
@@ -142,6 +145,31 @@ describe('AuthService', () => {
 
       await expect(service.registerPlayer(registration)).rejects.toBe(error);
       expect(jwt.signAsync).not.toHaveBeenCalled();
+      expect(gateway.notifyPlayerJoined).not.toHaveBeenCalled();
+    });
+
+    it('avisa a la sala después de guardar al jugador y antes de firmar el token', async () => {
+      const session = {
+        id: 'player-1',
+        name: 'Tomi',
+        cardType: 'digital',
+        roomCode: 'NIEVE',
+        roomId: 'room-1',
+      };
+      bingo.addPlayer.mockResolvedValue(session);
+      jwt.signAsync.mockResolvedValue('fake-jwt');
+
+      await service.registerPlayer(registration);
+
+      expect(gateway.notifyPlayerJoined).toHaveBeenCalledExactlyOnceWith(
+        session,
+      );
+      expect(
+        gateway.notifyPlayerJoined.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(bingo.addPlayer.mock.invocationCallOrder[0]);
+      expect(
+        gateway.notifyPlayerJoined.mock.invocationCallOrder[0],
+      ).toBeLessThan(jwt.signAsync.mock.invocationCallOrder[0]);
     });
   });
 });

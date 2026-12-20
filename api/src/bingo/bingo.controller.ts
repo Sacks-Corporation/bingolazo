@@ -13,6 +13,7 @@ import {
 } from '../auth/guards/jwt-auth.guard';
 import {
   BingoService,
+  type PlayerSummary,
   type RoomResult,
   type RoomSummary,
 } from './bingo.service';
@@ -40,5 +41,14 @@ export class BingoController {
     @Param('id') id: string,
   ): Promise<RoomSummary> {
     return this.bingo.getRoom(request.user._id.toString(), id);
+  }
+
+  @Get('rooms/:id/players')
+  @UseGuards(JwtAuthGuard)
+  getPlayers(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<PlayerSummary[]> {
+    return this.bingo.getPlayers(request.user._id.toString(), id);
   }
 }

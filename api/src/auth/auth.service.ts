@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { BingoGateway } from '../bingo/bingo.gateway';
 import { BingoService } from '../bingo/bingo.service';
 import { ROOM_TTL_SECONDS } from '../bingo/schemas/room.schema';
 import { UsersService } from '../users/users.service';
@@ -27,6 +28,7 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly jwt: JwtService,
     private readonly bingo: BingoService,
+    private readonly bingoGateway: BingoGateway,
   ) {}
 
   /** Sirve para registrarse y para ingresar: crea al usuario si no existe. */
@@ -52,6 +54,7 @@ export class AuthService {
       name,
       cardType,
     });
+    this.bingoGateway.notifyPlayerJoined(player);
     // Lleva el id de la sala y no el código, que se reutiliza cuando vence.
     const token = await this.jwt.signAsync(
       { sub: player.id, roomId: player.roomId },

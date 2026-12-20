@@ -10,6 +10,12 @@ const proxy = {
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/api/, ''),
   },
+  // Socket.IO (WebSocket y polling) va sin prefijo ni rewrite.
+  '/socket.io': {
+    target: 'http://localhost:3000',
+    changeOrigin: true,
+    ws: true,
+  },
 };
 
 // Base de GitHub Pages al compilar y en `vite preview`; en desarrollo, la raíz.

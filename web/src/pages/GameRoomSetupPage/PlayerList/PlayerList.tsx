@@ -7,6 +7,7 @@ interface PlayerItem {
 
 interface PlayerListProps {
   players: PlayerItem[];
+  emptyMessage: string;
   totalLabel: string;
   digitalLabel: string;
   physicalLabel: string;
@@ -14,6 +15,7 @@ interface PlayerListProps {
 
 export function PlayerList({
   players,
+  emptyMessage,
   totalLabel,
   digitalLabel,
   physicalLabel,
@@ -34,7 +36,7 @@ export function PlayerList({
 
       {players.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-felt-border px-6 py-8 text-center text-lg text-mist-dark">
-          Todavía no entró nadie. Los jugadores van a aparecer acá.
+          {emptyMessage}
         </p>
       ) : (
         // Si hay muchos, scrollea solo la lista. El padding deja lugar al

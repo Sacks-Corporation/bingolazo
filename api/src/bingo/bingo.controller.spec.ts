@@ -7,7 +7,11 @@ import { BingoService } from './bingo.service';
 
 describe('BingoController', () => {
   let controller: BingoController;
-  const bingo = { createRoom: vi.fn(), getRoom: vi.fn() };
+  const bingo = {
+    createRoom: vi.fn(),
+    getRoom: vi.fn(),
+    getPlayers: vi.fn(),
+  };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -70,5 +74,27 @@ describe('BingoController', () => {
       ),
     ).resolves.toBe(room);
     expect(bingo.getRoom).toHaveBeenCalledWith(id.toString(), 'room-1');
+  });
+
+  it('lista los jugadores de una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    const players = [{ id: 'player-1', name: 'Tomi', cardType: 'digital' }];
+    bingo.getPlayers.mockResolvedValue(players);
+
+    await expect(
+      controller.getPlayers(
+        {
+          headers: {},
+          user: {
+            _id: id,
+            googleId: 'google-sub-1',
+            email: 'ana@example.test',
+            name: 'Ana',
+          },
+        },
+        'room-1',
+      ),
+    ).resolves.toBe(players);
+    expect(bingo.getPlayers).toHaveBeenCalledWith(id.toString(), 'room-1');
   });
 });

@@ -1,6 +1,7 @@
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from './config/configuration';
+import { CorsIoAdapter } from './cors-io-adapter';
 
 /**
  * Configuración global compartida entre main.ts y los tests e2e.
@@ -15,5 +16,8 @@ export function configureApp(app: INestApplication): void {
       transform: true,
     }),
   );
-  app.enableCors({ origin: config.get('corsOrigins', { infer: true }) });
+  const corsOrigins = config.get('corsOrigins', { infer: true });
+
+  app.enableCors({ origin: corsOrigins });
+  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins));
 }

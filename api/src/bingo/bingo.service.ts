@@ -15,6 +15,8 @@ import type { Game } from './schemas/game.schema';
 import type { CardType, Player } from './schemas/player.schema';
 import { Room } from './schemas/room.schema';
 
+const ROOM_NOT_FOUND = 'La sala no existe o ya venció.';
+
 // Los primeros intentos usan una palabra sola; el resto le agrega un número.
 export const WORD_ONLY_ATTEMPTS = 5;
 export const MAX_CODE_ATTEMPTS = 15;
@@ -89,23 +91,31 @@ export class BingoService {
 
   /** Datos de una sala del anfitrión. Las ajenas responden como inexistentes. */
   async getRoom(hostId: string, roomId: string): Promise<RoomSummary> {
-    const room = isObjectIdOrHexString(roomId)
-      ? await this.roomModel
-          .findOne({
-            _id: new Types.ObjectId(roomId),
-            hostId: new Types.ObjectId(hostId),
-          })
-          .lean()
-          .exec()
-      : null;
+    const room = await this.findHostRoom(hostId, roomId);
 
     if (!room) {
-      throw new NotFoundException('La sala no existe o ya venció.');
+      throw new NotFoundException(ROOM_NOT_FOUND);
     }
 
     const { playlistTitle, videoCount, duration } = room.game;
 
     return { code: room.code, playlistTitle, videoCount, duration };
+  }
+
+  /** Jugadores de una sala del anfitrión, en orden de llegada. */
+  async getPlayers(hostId: string, roomId: string): Promise<PlayerSummary[]> {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    return room.players.map(toPlayerSummary);
+  }
+
+  /** Si la sala existe y es de ese anfitrión. No lanza si no. */
+  async isHostOfRoom(hostId: string, roomId: string): Promise<boolean> {
+    return (await this.findHostRoom(hostId, roomId)) !== null;
   }
 
   /** Suma un jugador a la sala que tiene ese código. */
@@ -124,7 +134,7 @@ export class BingoService {
       .exec();
 
     if (!room) {
-      throw new NotFoundException('La sala no existe o ya venció.');
+      throw new NotFoundException(ROOM_NOT_FOUND);
     }
 
     return {
@@ -159,6 +169,22 @@ export class BingoService {
     return player
       ? { ...toPlayerSummary(player), roomId, roomCode: room.code }
       : null;
+  }
+
+  // Los ids que no son válidos o de salas ajenas dan `null`, igual que las
+  // salas que no existen.
+  private async findHostRoom(hostId: string, roomId: string) {
+    if (!isObjectIdOrHexString(roomId)) {
+      return null;
+    }
+
+    return this.roomModel
+      .findOne({
+        _id: new Types.ObjectId(roomId),
+        hostId: new Types.ObjectId(hostId),
+      })
+      .lean()
+      .exec();
   }
 
   // La playlist pudo cambiar desde que la web la mostró.

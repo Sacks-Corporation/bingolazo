@@ -11,6 +11,7 @@ interface GameRoomSetupPageProps {
   code: string;
   appUrl: AppUrl | null;
   players: Player[];
+  isLoadingPlayers: boolean;
   canStart: boolean;
   onStart: () => void;
 }
@@ -22,6 +23,7 @@ export function GameRoomSetupPage({
   code,
   appUrl,
   players,
+  isLoadingPlayers,
   canStart,
   onStart,
 }: GameRoomSetupPageProps) {
@@ -42,7 +44,7 @@ export function GameRoomSetupPage({
             </p>
           </div>
 
-          <PlayerList players={players} />
+          <PlayerList players={players} isLoading={isLoadingPlayers} />
 
           <div className="mt-auto flex flex-none flex-col gap-3.5 lg:short:gap-2">
             <button

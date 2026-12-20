@@ -209,6 +209,101 @@ describe('BingoService', () => {
     );
   });
 
+  describe('getPlayers', () => {
+    const roomId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('devuelve a los jugadores en orden de llegada, sin datos de más', async () => {
+      const first = new Types.ObjectId();
+      const second = new Types.ObjectId();
+      findRoom({
+        _id: roomId,
+        code: 'NIEVE',
+        players: [
+          { _id: first, name: 'Tomi', cardType: 'digital', extra: 1 },
+          { _id: second, name: 'Lucía', cardType: 'physical' },
+        ],
+      });
+
+      await expect(
+        service.getPlayers(hostId, roomId.toString()),
+      ).resolves.toEqual([
+        { id: first.toString(), name: 'Tomi', cardType: 'digital' },
+        { id: second.toString(), name: 'Lucía', cardType: 'physical' },
+      ]);
+      expect(roomModel.findOne).toHaveBeenCalledWith({
+        _id: roomId,
+        hostId: new Types.ObjectId(hostId),
+      });
+    });
+
+    it('devuelve una lista vacía si todavía no entró nadie', async () => {
+      findRoom({ _id: roomId, players: [] });
+
+      await expect(
+        service.getPlayers(hostId, roomId.toString()),
+      ).resolves.toEqual([]);
+    });
+
+    it('responde 404 si no existe, venció o es de otra persona', async () => {
+      findRoom(null);
+
+      await expect(
+        service.getPlayers(hostId, roomId.toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('responde 404 sin consultar la base si el id no es válido', async () => {
+      await expect(service.getPlayers(hostId, 'setup')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('isHostOfRoom', () => {
+    const roomId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('es true si la sala es del anfitrión', async () => {
+      findRoom({ _id: roomId });
+
+      await expect(
+        service.isHostOfRoom(hostId, roomId.toString()),
+      ).resolves.toBe(true);
+    });
+
+    it('es false, sin lanzar, si la sala no existe o es ajena', async () => {
+      findRoom(null);
+
+      await expect(
+        service.isHostOfRoom(hostId, roomId.toString()),
+      ).resolves.toBe(false);
+    });
+
+    it('es false sin consultar la base si el id no es válido', async () => {
+      await expect(service.isHostOfRoom(hostId, 'setup')).resolves.toBe(false);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('propaga el error de la base', async () => {
+      const error = new Error('base caída');
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.reject(error) }),
+      });
+
+      await expect(
+        service.isHostOfRoom(hostId, roomId.toString()),
+      ).rejects.toBe(error);
+    });
+  });
+
   describe('addPlayer', () => {
     const roomId = new Types.ObjectId();
     const updateRoom = (room: object | null) =>

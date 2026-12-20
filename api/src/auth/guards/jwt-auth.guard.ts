@@ -5,8 +5,8 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { JWT_ALGORITHM } from '../auth.constants';
 import { extractBearerToken } from '../bearer-token';
+import { findUserByToken } from '../user-from-token';
 import { UsersService, type UserRecord } from '../../users/users.service';
 
 // Solo lo que se usa de la request de Express (no se agrega @types/express).
@@ -31,20 +31,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    let payload: { sub?: unknown };
-
-    try {
-      payload = await this.jwt.verifyAsync<{ sub?: unknown }>(token, {
-        algorithms: [JWT_ALGORITHM],
-      });
-    } catch {
-      throw new UnauthorizedException();
-    }
-
-    const user =
-      typeof payload.sub === 'string'
-        ? await this.users.findById(payload.sub)
-        : null;
+    const user = await findUserByToken(token, this.jwt, this.users);
 
     if (!user) {
       throw new UnauthorizedException();

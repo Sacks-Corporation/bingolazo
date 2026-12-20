@@ -49,3 +49,25 @@ export interface Player {
   name: string;
   cardType: CardType;
 }
+
+/** Lo que avisa la API cuando entra un jugador a una sala. */
+export interface PlayerJoinedEvent {
+  /** La sala a la que entró: sirve para ignorar avisos de otra sala. */
+  roomId: string;
+  player: Player;
+}
+
+export interface JoinRoomResponse {
+  ok: boolean;
+}
+
+export interface ServerToClientEvents {
+  'player-joined': (event: PlayerJoinedEvent) => void;
+}
+
+export interface ClientToServerEvents {
+  'join-room': (
+    roomId: string,
+    ack: (response: JoinRoomResponse) => void,
+  ) => void;
+}

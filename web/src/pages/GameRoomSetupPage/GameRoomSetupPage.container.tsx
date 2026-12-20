@@ -6,7 +6,7 @@ import { RoomMessage } from './RoomMessage';
 export function GameRoomSetupPageContainer() {
   const { id = '' } = useParams();
   const { state, reload } = useRoom(id);
-  const players = usePlayers();
+  const { players, isLoading: isLoadingPlayers } = usePlayers(id);
 
   if (state.status !== 'ready') {
     return <RoomMessage status={state.status} onReload={reload} />;
@@ -26,6 +26,7 @@ export function GameRoomSetupPageContainer() {
       code={code}
       appUrl={appUrl}
       players={players}
+      isLoadingPlayers={isLoadingPlayers}
       canStart={players.length > 0}
       onStart={handleStart}
     />

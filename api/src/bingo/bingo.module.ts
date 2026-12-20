@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { SessionModule } from '../auth/session.module';
 import { YoutubeModule } from '../youtube/youtube.module';
 import { BingoController } from './bingo.controller';
+import { BingoGateway } from './bingo.gateway';
 import { BingoService } from './bingo.service';
 import { Room, RoomSchema } from './schemas/room.schema';
 
@@ -13,7 +14,7 @@ import { Room, RoomSchema } from './schemas/room.schema';
     YoutubeModule,
   ],
   controllers: [BingoController],
-  providers: [BingoService],
-  exports: [BingoService],
+  providers: [BingoService, BingoGateway],
+  exports: [BingoService, BingoGateway],
 })
 export class BingoModule {}
