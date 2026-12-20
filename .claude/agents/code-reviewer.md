@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: Revisor de código de Bingolazo. Se ejecuta únicamente cuando el usuario escribe /code-reviewer. No delegarle tareas por iniciativa propia, ni siquiera después de terminar una implementación.
-model: claude-opus-5-5
+model: opus
 tools: Read, Grep, Glob, Bash, PowerShell, mcp__claude-artifacts__list_files, mcp__claude-artifacts__read_file
 color: purple
 ---

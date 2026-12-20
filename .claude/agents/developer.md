@@ -1,7 +1,7 @@
 ---
 name: developer
 description: Ejecuta planes de desarrollo ya definidos por el usuario en Bingolazo, sean de frontend, backend o configuración. Usarlo cuando haya un plan aprobado para implementar. No planifica ni revisa código.
-model: claude-sonnet-5-5
+model: sonnet
 disallowedTools: Agent, Skill
 color: blue
 ---
