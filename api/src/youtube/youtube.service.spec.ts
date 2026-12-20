@@ -248,4 +248,92 @@ describe('YoutubeService', () => {
       );
     });
   });
+
+  describe('getPlaylistVideos', () => {
+    const video = (id: string, privacyStatus = 'public') => ({
+      snippet: { title: `Tema ${id}`, resourceId: { videoId: id } },
+      status: { privacyStatus },
+    });
+
+    it('recorre las páginas y devuelve solo los videos que se pueden reproducir', async () => {
+      request
+        .mockResolvedValueOnce({
+          data: {
+            items: [
+              video('v1'),
+              video('v2', 'private'),
+              video('v3', 'unlisted'),
+            ],
+            nextPageToken: 'page-2',
+          },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            items: [
+              video('v4', 'privacyStatusUnspecified'),
+              video('v1'),
+              video('v5'),
+              { snippet: { title: 'Sin id', resourceId: {} } },
+            ],
+          },
+        });
+
+      await expect(service.getPlaylistVideos('user-1', 'PL1')).resolves.toEqual(
+        [
+          { id: 'v1', title: 'Tema v1' },
+          { id: 'v3', title: 'Tema v3' },
+          { id: 'v5', title: 'Tema v5' },
+        ],
+      );
+      expect(request).toHaveBeenNthCalledWith(1, {
+        url: 'https://www.googleapis.com/youtube/v3/playlistItems',
+        params: { part: 'snippet,status', playlistId: 'PL1', maxResults: 50 },
+      });
+      expect(request).toHaveBeenNthCalledWith(2, {
+        url: 'https://www.googleapis.com/youtube/v3/playlistItems',
+        params: {
+          part: 'snippet,status',
+          playlistId: 'PL1',
+          maxResults: 50,
+          pageToken: 'page-2',
+        },
+      });
+    });
+
+    it('devuelve una lista vacía si la playlist no tiene videos', async () => {
+      request.mockResolvedValue({ data: {} });
+
+      await expect(service.getPlaylistVideos('user-1', 'PL1')).resolves.toEqual(
+        [],
+      );
+    });
+
+    it.each([
+      [404, 'playlistNotFound'],
+      [403, 'playlistItemsNotAccessible'],
+    ])('responde 404 ante un %i %s de YouTube', async (status, reason) => {
+      request.mockRejectedValue(youtubeError(status, reason));
+
+      await expect(
+        service.getPlaylistVideos('user-1', 'PL1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('responde 403 sin llamar a YouTube si el usuario no lo conectó', async () => {
+      users.getYoutubeRefreshToken.mockResolvedValue(null);
+
+      await expect(
+        service.getPlaylistVideos('user-1', 'PL1'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('responde 503 si se agotó la cuota', async () => {
+      request.mockRejectedValue(youtubeError(403, 'quotaExceeded'));
+
+      await expect(
+        service.getPlaylistVideos('user-1', 'PL1'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import {
   DURATIONS,
   MAX_INTERVAL,
@@ -10,6 +11,31 @@ import {
 
 export const GAME_STATUSES = ['waiting', 'playing', 'finished'] as const;
 export type GameStatus = (typeof GAME_STATUSES)[number];
+
+/** Una canción de la playlist que puede salir en la partida. */
+@Schema({ _id: false })
+export class Song {
+  @Prop({ required: true })
+  videoId!: string;
+
+  @Prop({ required: true })
+  title!: string;
+}
+
+export const SongSchema = SchemaFactory.createForClass(Song);
+
+/** El cartón de un jugador. Su número es su posición en `game.cards` + 1. */
+@Schema({ _id: false })
+export class Card {
+  @Prop({ type: Types.ObjectId, required: true })
+  playerId!: Types.ObjectId;
+
+  // Posiciones en `game.songs`, en el orden en que se ven en el cartón.
+  @Prop({ type: [Number], required: true })
+  songs!: number[];
+}
+
+export const CardSchema = SchemaFactory.createForClass(Card);
 
 /**
  * La partida en curso de una sala. No tiene colección propia: se guarda dentro
@@ -39,6 +65,15 @@ export class Game {
 
   @Prop({ type: Number, required: true, enum: SIZES })
   size!: GameSize;
+
+  // Se completan al iniciar la partida, con las canciones disponibles de la
+  // playlist en ese momento. `default: undefined` evita que una partida en
+  // espera se guarde con listas vacías.
+  @Prop({ type: [SongSchema], default: undefined })
+  songs?: Song[];
+
+  @Prop({ type: [CardSchema], default: undefined })
+  cards?: Card[];
 }
 
 export const GameSchema = SchemaFactory.createForClass(Game);

@@ -39,7 +39,7 @@ function playlist(overrides: Record<string, unknown> = {}) {
 
 describe('BingoService', () => {
   let service: BingoService;
-  const youtube = { getPlaylist: vi.fn() };
+  const youtube = { getPlaylist: vi.fn(), getPlaylistVideos: vi.fn() };
   const roomModel = {
     create: vi.fn(),
     findOne: vi.fn(),
@@ -307,54 +307,141 @@ describe('BingoService', () => {
 
   describe('startGame', () => {
     const roomId = new Types.ObjectId();
-    const updateRoom = (room: object | null) =>
-      roomModel.findOneAndUpdate.mockReturnValue({
-        lean: () => ({ exec: () => Promise.resolve(room) }),
-      });
-    const findRoom = (room: object | null) =>
-      roomModel.findOne.mockReturnValue({
-        lean: () => ({ exec: () => Promise.resolve(room) }),
-      });
+    const players = [
+      { _id: new Types.ObjectId(), name: 'Tomi', cardType: 'digital' },
+      { _id: new Types.ObjectId(), name: 'Juli', cardType: 'physical' },
+    ];
+    const videos = Array.from({ length: 20 }, (_, i) => ({
+      id: `video-${i}`,
+      title: `Tema ${i}`,
+    }));
+    const room = (status: string, overrides: object = {}) => ({
+      _id: roomId,
+      game: { status, playlistId: 'PL1', size: 3 },
+      players,
+      ...overrides,
+    });
+    const query = (result: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(result) }),
+    });
+    const findRoom = (...rooms: (object | null)[]) => {
+      for (const result of rooms) {
+        roomModel.findOne.mockReturnValueOnce(query(result));
+      }
+    };
 
-    it('pasa a playing solo si es del anfitrión, está en espera y hay jugadores', async () => {
-      updateRoom({ _id: roomId });
+    beforeEach(() => {
+      youtube.getPlaylistVideos.mockResolvedValue(videos);
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+    });
+
+    it('guarda las canciones y un cartón distinto para cada jugador', async () => {
+      findRoom(room('waiting'));
 
       await service.startGame(hostId, roomId.toString());
 
-      const [filter, update] = roomModel.findOneAndUpdate.mock.calls[0];
-      expect(filter).toEqual({
+      expect(roomModel.findOne).toHaveBeenCalledWith({
         _id: roomId,
         hostId: new Types.ObjectId(hostId),
-        'game.status': 'waiting',
-        'players.0': { $exists: true },
       });
-      expect(update).toEqual({ $set: { 'game.status': 'playing' } });
-      expect(roomModel.findOne).not.toHaveBeenCalled();
+      expect(youtube.getPlaylistVideos).toHaveBeenCalledWith(hostId, 'PL1');
+      const [filter, update] = roomModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({ _id: roomId, 'game.status': 'waiting' });
+      const set = update.$set;
+      expect(set['game.status']).toBe('playing');
+      expect(set['game.songs']).toEqual(
+        videos.map(({ id, title }) => ({ videoId: id, title })),
+      );
+      const cards = set['game.cards'] as {
+        playerId: Types.ObjectId;
+        songs: number[];
+      }[];
+      expect(cards.map(({ playerId }) => playerId)).toEqual(
+        players.map(({ _id }) => _id),
+      );
+      // 9 canciones por cartón y, con 20 en la playlist, ninguna repetida.
+      expect(cards.every(({ songs }) => songs.length === 9)).toBe(true);
+      expect(new Set(cards.flatMap(({ songs }) => songs)).size).toBe(18);
     });
 
-    it('no falla si la partida ya estaba en juego', async () => {
-      updateRoom(null);
-      findRoom({ _id: roomId, game: { status: 'playing' } });
+    it('no hace nada si la partida ya estaba en juego', async () => {
+      findRoom(room('playing'));
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).resolves.toBeUndefined();
+      expect(youtube.getPlaylistVideos).not.toHaveBeenCalled();
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'no hay jugadores',
+        room('waiting', { players: [] }),
+        'Todavía no entró ningún jugador.',
+      ],
+      ['la partida ya terminó', room('finished'), 'La partida ya terminó.'],
+    ])('responde 409 si %s', async (_name, current, message) => {
+      findRoom(current);
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).rejects.toThrow(new ConflictException(message));
+      expect(youtube.getPlaylistVideos).not.toHaveBeenCalled();
+    });
+
+    it('responde 422 si la playlist ya no tiene videos suficientes', async () => {
+      findRoom(room('waiting'));
+      youtube.getPlaylistVideos.mockResolvedValue(videos.slice(0, 8));
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).rejects.toThrow(
+        new UnprocessableEntityException(
+          'La playlist tiene 8 videos que se pueden reproducir y un cartón de 3 × 3 necesita al menos 9.',
+        ),
+      );
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responde 422 y no 404 si la playlist ya no existe', async () => {
+      findRoom(room('waiting'));
+      youtube.getPlaylistVideos.mockRejectedValue(new NotFoundException());
+
+      await expect(
+        service.startGame(hostId, roomId.toString()),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
+
+    it('propaga los errores de YouTube', async () => {
+      findRoom(room('waiting'));
+      const error = new ServiceUnavailableException();
+      youtube.getPlaylistVideos.mockRejectedValue(error);
+
+      await expect(service.startGame(hostId, roomId.toString())).rejects.toBe(
+        error,
+      );
+    });
+
+    it('no falla si otro pedido la inició en el medio', async () => {
+      findRoom(room('waiting'), room('playing'));
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
 
       await expect(
         service.startGame(hostId, roomId.toString()),
       ).resolves.toBeUndefined();
     });
 
-    it.each([
-      ['no hay jugadores', 'waiting', 'Todavía no entró ningún jugador.'],
-      ['la partida ya terminó', 'finished', 'La partida ya terminó.'],
-    ])('responde 409 si %s', async (_name, status, message) => {
-      updateRoom(null);
-      findRoom({ _id: roomId, game: { status } });
+    it('responde 409 si terminó en el medio', async () => {
+      findRoom(room('waiting'), room('finished'));
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
 
       await expect(
         service.startGame(hostId, roomId.toString()),
-      ).rejects.toThrow(new ConflictException(message));
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('responde 404 si no existe, venció o es de otra persona', async () => {
-      updateRoom(null);
       findRoom(null);
 
       await expect(
@@ -366,7 +453,158 @@ describe('BingoService', () => {
       await expect(service.startGame(hostId, 'setup')).rejects.toBeInstanceOf(
         NotFoundException,
       );
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCard', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const session = {
+      id: playerId.toString(),
+      name: 'Tomi',
+      cardType: 'digital' as const,
+      roomId: roomId.toString(),
+      roomCode: 'NIEVE',
+    };
+    const songs = Array.from({ length: 12 }, (_, i) => ({
+      videoId: `video-${i}`,
+      title: `Tema ${i}`,
+    }));
+    const otherCard = {
+      playerId: new Types.ObjectId(),
+      songs: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    const ownCard = { playerId, songs: [11, 10, 9, 8, 7, 6, 5, 4, 3] };
+    const query = (result: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(result) }),
+    });
+    const findRoom = (...games: (object | null)[]) => {
+      for (const game of games) {
+        roomModel.findOne.mockReturnValueOnce(
+          query(game && { _id: roomId, game }),
+        );
+      }
+    };
+    const game = (status: string, cards: object[]) => ({
+      status,
+      size: 3,
+      songs,
+      cards,
+    });
+
+    it('devuelve el número y las canciones del cartón, en su orden', async () => {
+      findRoom(game('playing', [otherCard, ownCard]));
+
+      await expect(service.getCard(session)).resolves.toEqual({
+        number: 2,
+        size: 3,
+        songs: ownCard.songs.map((i) => ({
+          id: `video-${i}`,
+          title: `Tema ${i}`,
+        })),
+      });
+      expect(roomModel.findOne).toHaveBeenCalledWith(
+        { _id: roomId },
+        { game: 1 },
+      );
       expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('arma el cartón de quien entró con la partida empezada', async () => {
+      // La segunda lectura trae el cartón que se guardó.
+      let saved: { playerId: Types.ObjectId; songs: number[] } | undefined;
+      roomModel.findOneAndUpdate.mockImplementation(
+        (_filter, update: { $push: { 'game.cards': typeof saved } }) => {
+          saved = update.$push['game.cards'];
+          return query({ _id: roomId });
+        },
+      );
+      roomModel.findOne.mockImplementation(() =>
+        query({
+          _id: roomId,
+          game: game('playing', saved ? [otherCard, saved] : [otherCard]),
+        }),
+      );
+
+      const card = await service.getCard(session);
+
+      const [filter] = roomModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        _id: roomId,
+        'game.status': 'playing',
+        'game.cards.playerId': { $ne: playerId },
+      });
+      expect(saved?.playerId).toEqual(playerId);
+      expect(card.number).toBe(2);
+      // Con 12 canciones, solo comparte con el otro las 6 que no alcanzan.
+      expect(saved?.songs.filter((song) => song < 9)).toHaveLength(6);
+    });
+
+    it('responde 409 si la partida todavía no empezó', async () => {
+      findRoom(game('waiting', []));
+
+      await expect(service.getCard(session)).rejects.toThrow(
+        new ConflictException('La partida todavía no empezó.'),
+      );
+    });
+
+    it('devuelve el cartón aunque la partida haya terminado', async () => {
+      findRoom(game('finished', [ownCard]));
+
+      await expect(service.getCard(session)).resolves.toMatchObject({
+        number: 1,
+      });
+    });
+
+    it('responde 409 sin armar uno si terminó y no tenía cartón', async () => {
+      findRoom(game('finished', [otherCard]));
+
+      await expect(service.getCard(session)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si la sala ya no existe', async () => {
+      findRoom(null);
+
+      await expect(service.getCard(session)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('getGameStatus', () => {
+    const roomId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('devuelve el estado de la partida', async () => {
+      findRoom({ game: { status: 'playing' } });
+
+      await expect(service.getGameStatus(roomId.toString())).resolves.toBe(
+        'playing',
+      );
+      expect(roomModel.findOne).toHaveBeenCalledWith(
+        { _id: roomId },
+        { 'game.status': 1 },
+      );
+    });
+
+    it('devuelve null si la sala no existe', async () => {
+      findRoom(null);
+
+      await expect(
+        service.getGameStatus(roomId.toString()),
+      ).resolves.toBeNull();
+    });
+
+    it('devuelve null sin consultar la base si el id no es válido', async () => {
+      await expect(service.getGameStatus('no-es-un-id')).resolves.toBeNull();
+      expect(roomModel.findOne).not.toHaveBeenCalled();
     });
   });
 

@@ -9,8 +9,12 @@ function getErrorMessage(error: unknown): string {
     const status = error.response?.status;
     const message = error.response?.data.message;
 
-    // La API explica el motivo: la sala venció, no hay jugadores o ya terminó.
-    if ((status === 404 || status === 409) && typeof message === 'string') {
+    // La API explica el motivo: la sala venció, no hay jugadores, ya terminó o
+    // la playlist ya no alcanza para los cartones.
+    if (
+      (status === 404 || status === 409 || status === 422) &&
+      typeof message === 'string'
+    ) {
       return message;
     }
   }

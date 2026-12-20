@@ -8,11 +8,16 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { isObjectIdOrHexString, Types, type Model } from 'mongoose';
 import { isDuplicateKeyError } from '../database/duplicate-key-error';
-import { YoutubeService, type Playlist } from '../youtube/youtube.service';
+import {
+  YoutubeService,
+  type Playlist,
+  type Video,
+} from '../youtube/youtube.service';
+import { generateCards } from './card-generator';
 import type { CreateRoomDto } from './dto/create-room.dto';
-import type { GameDuration } from './game-settings';
+import type { GameDuration, GameSize } from './game-settings';
 import { generateRoomCode } from './room-code';
-import type { Game } from './schemas/game.schema';
+import type { Game, GameStatus, Song } from './schemas/game.schema';
 import type { CardType, Player } from './schemas/player.schema';
 import { Room } from './schemas/room.schema';
 
@@ -26,7 +31,21 @@ export const MAX_CODE_ATTEMPTS = 15;
 export interface RoomResult {
   id: string;
   code: string;
-  game: Omit<Game, 'playlistTitle' | 'videoCount'>;
+  game: Omit<Game, 'playlistTitle' | 'videoCount' | 'songs' | 'cards'>;
+}
+
+/** Una canción tal como la ve el jugador. */
+export interface CardSong {
+  /** Id del video de YouTube. */
+  id: string;
+  title: string;
+}
+
+/** El cartón de un jugador: `size` × `size` canciones, fila por fila. */
+export interface PlayerCard {
+  number: number;
+  size: GameSize;
+  songs: CardSong[];
 }
 
 /** Lo mínimo para mostrar la sala de espera. */
@@ -115,25 +134,51 @@ export class BingoService {
   }
 
   /**
-   * Inicia la partida de una sala del anfitrión. Si ya estaba en juego no hace
-   * nada: así se puede repetir el pedido cuando se pierde la respuesta.
+   * Inicia la partida de una sala del anfitrión: toma las canciones que se
+   * pueden reproducir de la playlist y arma un cartón para cada jugador. Si ya
+   * estaba en juego no hace nada: así se puede repetir el pedido cuando se
+   * pierde la respuesta.
    */
   async startGame(hostId: string, roomId: string): Promise<void> {
-    if (!isObjectIdOrHexString(roomId)) {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
       throw new NotFoundException(ROOM_NOT_FOUND);
     }
 
-    // Las condiciones van en el filtro para que comprobar y cambiar el estado
-    // sea una sola operación. `players.0` existe si hay al menos un jugador.
+    const { status, playlistId, size } = room.game;
+
+    if (status === 'playing') {
+      return;
+    }
+
+    if (status === 'finished') {
+      throw new ConflictException('La partida ya terminó.');
+    }
+
+    if (room.players.length === 0) {
+      throw new ConflictException('Todavía no entró ningún jugador.');
+    }
+
+    const songs = await this.getPlayableSongs(hostId, playlistId, size);
+    const cards = generateCards(songs.length, size * size, room.players.length);
+
+    // El estado va en el filtro para que comprobar y cambiar sea una sola
+    // operación. Quien entre entre la lectura y esta escritura recibe su
+    // cartón al pedirlo (`getCard`).
     const started = await this.roomModel
       .findOneAndUpdate(
+        { _id: room._id, 'game.status': 'waiting' },
         {
-          _id: new Types.ObjectId(roomId),
-          hostId: new Types.ObjectId(hostId),
-          'game.status': 'waiting',
-          'players.0': { $exists: true },
+          $set: {
+            'game.status': 'playing',
+            'game.songs': songs,
+            'game.cards': room.players.map(({ _id }, index) => ({
+              playerId: _id,
+              songs: cards[index],
+            })),
+          },
         },
-        { $set: { 'game.status': 'playing' } },
         { projection: { _id: 1 }, runValidators: true },
       )
       .lean()
@@ -143,19 +188,97 @@ export class BingoService {
       return;
     }
 
-    const room = await this.findHostRoom(hostId, roomId);
+    // Otro pedido la cambió en el medio: si la inició, ya está.
+    const current = await this.findHostRoom(hostId, roomId);
 
-    if (!room) {
+    if (!current) {
       throw new NotFoundException(ROOM_NOT_FOUND);
     }
 
-    if (room.game.status === 'finished') {
+    if (current.game.status !== 'playing') {
       throw new ConflictException('La partida ya terminó.');
     }
+  }
 
-    if (room.game.status === 'waiting') {
-      throw new ConflictException('Todavía no entró ningún jugador.');
+  /**
+   * El cartón del jugador. Quien entró con la partida ya empezada recibe uno
+   * la primera vez que lo pide, y desde ahí es siempre el mismo.
+   */
+  async getCard({ id, roomId }: PlayerSession): Promise<PlayerCard> {
+    const playerId = new Types.ObjectId(id);
+    // Un reintento alcanza: si otro pedido le dio un cartón en el medio, la
+    // segunda lectura ya lo encuentra.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const room = await this.roomModel
+        .findOne({ _id: new Types.ObjectId(roomId) }, { game: 1 })
+        .lean()
+        .exec();
+
+      if (!room) {
+        throw new NotFoundException(ROOM_NOT_FOUND);
+      }
+
+      const { status, size, songs = [], cards = [] } = room.game;
+
+      if (status === 'waiting') {
+        throw new ConflictException('La partida todavía no empezó.');
+      }
+
+      const index = cards.findIndex((card) => card.playerId.equals(playerId));
+
+      if (index >= 0) {
+        return {
+          number: index + 1,
+          size,
+          songs: cards[index].songs.map((position) => ({
+            id: songs[position].videoId,
+            title: songs[position].title,
+          })),
+        };
+      }
+
+      if (status === 'finished') {
+        throw new ConflictException('La partida ya terminó.');
+      }
+
+      const [card] = generateCards(
+        songs.length,
+        size * size,
+        1,
+        cards.map((existing) => existing.songs),
+      );
+
+      await this.roomModel
+        .findOneAndUpdate(
+          {
+            _id: room._id,
+            'game.status': 'playing',
+            'game.cards.playerId': { $ne: playerId },
+          },
+          { $push: { 'game.cards': { playerId, songs: card } } },
+          { projection: { _id: 1 }, runValidators: true },
+        )
+        .lean()
+        .exec();
     }
+
+    throw new ServiceUnavailableException(
+      'No pudimos armar tu cartón. Probá de nuevo.',
+    );
+  }
+
+  /** Estado de la partida de una sala, o `null` si la sala no existe. */
+  async getGameStatus(roomId: string): Promise<GameStatus | null> {
+    if (!isObjectIdOrHexString(roomId)) {
+      return null;
+    }
+
+    const room = await this.roomModel
+      .findOne({ _id: new Types.ObjectId(roomId) }, { 'game.status': 1 })
+      .lean()
+      .exec();
+
+    return room?.game.status ?? null;
   }
 
   /** Si la sala existe y es de ese anfitrión. No lanza si no. */
@@ -230,6 +353,39 @@ export class BingoService {
       })
       .lean()
       .exec();
+  }
+
+  // Las canciones se leen al iniciar y no al crear la sala: la playlist pudo
+  // cambiar mientras se esperaba a los jugadores.
+  private async getPlayableSongs(
+    hostId: string,
+    playlistId: string,
+    size: GameSize,
+  ): Promise<Song[]> {
+    let videos: Video[];
+
+    try {
+      videos = await this.youtube.getPlaylistVideos(hostId, playlistId);
+    } catch (error) {
+      // Un 404 acá se confundiría con una sala que no existe.
+      if (error instanceof NotFoundException) {
+        throw new UnprocessableEntityException(
+          'La playlist ya no existe o es privada.',
+        );
+      }
+
+      throw error;
+    }
+
+    const requiredSongs = size * size;
+
+    if (videos.length < requiredSongs) {
+      throw new UnprocessableEntityException(
+        `La playlist tiene ${videos.length} videos que se pueden reproducir y un cartón de ${size} × ${size} necesita al menos ${requiredSongs}.`,
+      );
+    }
+
+    return videos.map(({ id, title }) => ({ videoId: id, title }));
   }
 
   // La playlist pudo cambiar desde que la web la mostró.

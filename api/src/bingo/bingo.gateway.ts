@@ -6,9 +6,11 @@ import {
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
+  type OnGatewayConnection,
   type OnGatewayInit,
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
+import { findPlayerByToken } from '../auth/player-from-token';
 import { findUserByToken } from '../auth/user-from-token';
 import { UsersService } from '../users/users.service';
 import {
@@ -26,12 +28,18 @@ export interface PlayerJoinedEvent {
   player: PlayerSummary;
 }
 
+/** Grupo de los jugadores de una sala. El del anfitrión es el id de la sala. */
+export function playersGroup(roomId: string): string {
+  return `players:${roomId}`;
+}
+
 /**
- * Avisa a la web del anfitrión lo que pasa en su sala. Solo el anfitrión
- * puede conectarse (con su JWT en `auth.token`) y escuchar su propia sala.
+ * Avisa lo que pasa en una sala. Se conectan con su token en `auth.token`:
+ * - El anfitrión, que se suma con `join-room` al grupo de su propia sala.
+ * - Los jugadores, que quedan solos en el grupo de los jugadores de su sala.
  */
 @WebSocketGateway()
-export class BingoGateway implements OnGatewayInit {
+export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer() server!: Server;
 
   private readonly logger = new Logger(BingoGateway.name);
@@ -53,14 +61,14 @@ export class BingoGateway implements OnGatewayInit {
         return;
       }
 
-      findUserByToken(token, this.jwt, this.users).then(
-        (user) => {
-          if (!user) {
+      this.identify(token).then(
+        (identity) => {
+          if (!identity) {
             next(new Error(UNAUTHORIZED_ERROR));
             return;
           }
 
-          socket.data.userId = user._id.toString();
+          Object.assign(socket.data, identity);
           next();
         },
         // Una falla de la base no es un token inválido: se loguea y al cliente
@@ -71,6 +79,30 @@ export class BingoGateway implements OnGatewayInit {
         },
       );
     });
+  }
+
+  /**
+   * Suma al jugador al grupo de su sala. Si la partida ya había empezado (se
+   * conectó tarde o recargó la página) se lo avisa enseguida: se entra al
+   * grupo antes de consultar, así que el aviso no se pierde en ningún orden.
+   */
+  async handleConnection(client: Socket): Promise<void> {
+    const roomId: unknown = client.data.roomId;
+
+    if (typeof roomId !== 'string') {
+      return;
+    }
+
+    try {
+      await client.join(playersGroup(roomId));
+
+      if ((await this.bingo.getGameStatus(roomId)) === 'playing') {
+        client.emit('game-started');
+      }
+    } catch (error) {
+      this.logger.error('No se pudo sumar a un jugador a su sala.', error);
+      client.disconnect();
+    }
   }
 
   /**
@@ -104,5 +136,25 @@ export class BingoGateway implements OnGatewayInit {
     };
 
     this.server.to(roomId).emit('player-joined', event);
+  }
+
+  notifyGameStarted(roomId: string): void {
+    this.server.to(playersGroup(roomId)).emit('game-started');
+  }
+
+  // Primero se prueba como jugador: su token lleva `audience` y el del
+  // anfitrión no, así que no hay forma de confundirlos.
+  private async identify(
+    token: string,
+  ): Promise<{ userId: string } | { playerId: string; roomId: string } | null> {
+    const player = await findPlayerByToken(token, this.jwt, this.bingo);
+
+    if (player) {
+      return { playerId: player.id, roomId: player.roomId };
+    }
+
+    const user = await findUserByToken(token, this.jwt, this.users);
+
+    return user ? { userId: user._id.toString() } : null;
   }
 }

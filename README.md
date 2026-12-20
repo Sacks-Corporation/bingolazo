@@ -92,7 +92,11 @@ La IP desde la que se conecta la API tiene que estar habilitada en Atlas > Netwo
 
 `GET /bingo/rooms/:id/players` (con sesión) devuelve los jugadores de la sala en orden de llegada, como `[{ id, name, cardType }]`, con los mismos 404 que el endpoint anterior. La base es la fuente de verdad: `web/` pide la lista al abrir la sala de espera, al recargar y en cada reconexión, así que no se pierde nadie.
 
-`POST /bingo/rooms/:id/start` (con sesión, sin body) inicia la partida: pasa `game.status` de `waiting` a `playing` y responde 204. Si ya estaba en juego también responde 204, sin cambiar nada. Responde 409 si todavía no entró ningún jugador o la partida ya terminó, y los mismos 404 que los endpoints anteriores.
+`POST /bingo/rooms/:id/start` (con sesión, sin body) inicia la partida: lee de YouTube los videos de la playlist que se pueden reproducir (sin privados, borrados ni repetidos), los guarda en `game.songs`, arma un cartón para cada jugador en `game.cards`, pasa `game.status` de `waiting` a `playing`, avisa a los jugadores por WebSocket y responde 204. Si ya estaba en juego también responde 204, sin cambiar nada. Responde 409 si todavía no entró ningún jugador o la partida ya terminó, 422 si la playlist ya no existe o ya no tiene videos suficientes para el cartón, los mismos 404 que los endpoints anteriores y el 403 y el 503 de YouTube.
+
+Los cartones se arman para que se parezcan lo menos posible entre sí (`api/src/bingo/card-generator.ts`): mientras alcancen las canciones no se repite ninguna entre cartones y, cuando no alcanzan, se reparten las coincidencias para que ningún par comparta muchas. Dos cartones solo salen iguales si no quedan combinaciones libres (por ejemplo, si la playlist tiene justo las canciones de un cartón). El orden de las canciones dentro de cada cartón es al azar.
+
+`GET /bingo/app/songs` (con el token del jugador) devuelve su cartón como `{ number, size, songs }`, con `songs` como `[{ id, title }]` (`id` es el del video de YouTube), fila por fila. Es siempre el mismo; quien entra con la partida empezada recibe el suyo la primera vez que lo pide. Responde 409 si la partida todavía no empezó (o terminó sin que tuviera cartón). Las canciones que marca el jugador no pasan por la API: `app/` las guarda en `localStorage`, para no perderlas al recargar.
 
 `POST /auth/app/register` (público) suma un jugador a una sala a partir de `{ code, name, cardType }` y devuelve `{ token, player }`, con `player` como `{ id, name, cardType, roomCode }`. `name` lleva hasta 20 caracteres y `cardType` es `digital` o `physical`. No crea un usuario: el jugador se guarda en `players`, dentro de la sala, y se borra con ella. Responde 404 si no hay una sala con ese código. El resto de los endpoints de `app/` llevan `PlayerGuard`, que pide ese token en `Authorization: Bearer <token>` y responde 401 si la sala venció o el jugador ya no está en ella. El token del anfitrión no sirve ahí.
 
@@ -102,10 +106,11 @@ Cada sala es un documento de la colección `rooms` con la partida en curso adent
 
 ### WebSocket
 
-La API acepta conexiones Socket.IO en el mismo puerto, para avisarle a `web/` lo que pasa en su sala. El token del anfitrión va en el handshake (`auth: { token }`, nunca en la URL); sin token, con uno inválido o con el de un jugador, se rechaza la conexión con el error `unauthorized`. `CORS_ORIGINS` se aplica también acá, pero solo frena los pedidos HTTP de Socket.IO, no una conexión WebSocket directa: lo que protege la sala es el token.
+La API acepta conexiones Socket.IO en el mismo puerto, para avisarles a `web/` y a `app/` lo que pasa en su sala. El token (el del anfitrión o el del jugador) va en el handshake (`auth: { token }`, nunca en la URL); sin token, con uno inválido o el de un jugador que ya no está en la sala, se rechaza la conexión con el error `unauthorized`. Cada jugador queda al conectarse en el grupo de los jugadores de su sala, separado del grupo del anfitrión, y no puede usar `join-room`. `CORS_ORIGINS` se aplica también acá, pero solo frena los pedidos HTTP de Socket.IO, no una conexión WebSocket directa: lo que protege la sala es el token.
 
 - `join-room` (cliente a API): el cuerpo es el id de la sala y el ack, `{ ok: boolean }`. Solo el anfitrión de la sala entra a su grupo; con una sala ajena, inexistente o un id inválido responde `{ ok: false }`.
 - `player-joined` (API a cliente): `{ roomId, player: { id, name, cardType } }`. Llega a quien está en el grupo de la sala cuando un jugador se registra con `POST /auth/app/register`.
+- `game-started` (API a jugadores, sin cuerpo): llega a los jugadores de la sala cuando el anfitrión la inicia, y también al conectarse si la partida ya estaba en juego, así no se pierde aunque el jugador se conecte tarde o recargue la página.
 
 ## Ingreso con Google
 

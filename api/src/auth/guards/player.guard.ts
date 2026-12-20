@@ -5,8 +5,8 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { JWT_ALGORITHM, PLAYER_AUDIENCE } from '../auth.constants';
 import { extractBearerToken } from '../bearer-token';
+import { findPlayerByToken } from '../player-from-token';
 import { BingoService, type PlayerSession } from '../../bingo/bingo.service';
 
 // Solo lo que se usa de la request de Express (no se agrega @types/express).
@@ -35,22 +35,7 @@ export class PlayerGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    let payload: { sub?: unknown; roomId?: unknown };
-
-    try {
-      payload = await this.jwt.verifyAsync<typeof payload>(token, {
-        algorithms: [JWT_ALGORITHM],
-        audience: PLAYER_AUDIENCE,
-      });
-    } catch {
-      throw new UnauthorizedException();
-    }
-
-    const { sub, roomId } = payload;
-    const player =
-      typeof sub === 'string' && typeof roomId === 'string'
-        ? await this.bingo.findPlayer(roomId, sub)
-        : null;
+    const player = await findPlayerByToken(token, this.jwt, this.bingo);
 
     if (!player) {
       throw new UnauthorizedException();

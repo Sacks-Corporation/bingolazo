@@ -21,7 +21,11 @@ const record = {
 
 describe('BingoGateway', () => {
   let gateway: BingoGateway;
-  const bingo = { isHostOfRoom: vi.fn() };
+  const bingo = {
+    isHostOfRoom: vi.fn(),
+    findPlayer: vi.fn(),
+    getGameStatus: vi.fn(),
+  };
   const jwt = { verifyAsync: vi.fn() };
   const users = { findById: vi.fn() };
 
@@ -59,6 +63,38 @@ describe('BingoGateway', () => {
       );
     }
 
+    it('guarda el jugador y su sala si el token es de un jugador', async () => {
+      jwt.verifyAsync.mockResolvedValue({ sub: 'player-1', roomId: 'room-1' });
+      bingo.findPlayer.mockResolvedValue({ id: 'player-1', roomId: 'room-1' });
+
+      const { error, data } = await connect({ token: 'fake-jwt' });
+
+      expect(error).toBeUndefined();
+      expect(data).toEqual({ playerId: 'player-1', roomId: 'room-1' });
+      expect(jwt.verifyAsync).toHaveBeenCalledWith('fake-jwt', {
+        algorithms: ['HS256'],
+        audience: 'player',
+      });
+      expect(users.findById).not.toHaveBeenCalled();
+    });
+
+    it('rechaza al jugador que ya no está en la sala', async () => {
+      jwt.verifyAsync.mockImplementation(
+        (_token, options?: { audience?: string }) =>
+          Promise.resolve(
+            options?.audience
+              ? { sub: 'player-1', roomId: 'room-1' }
+              : { sub: 'player-1' },
+          ),
+      );
+      bingo.findPlayer.mockResolvedValue(null);
+      users.findById.mockResolvedValue(null);
+
+      const { error } = await connect({ token: 'fake-jwt' });
+
+      expect(error?.message).toBe(UNAUTHORIZED_ERROR);
+    });
+
     it('guarda el id del usuario si el token es válido', async () => {
       jwt.verifyAsync.mockResolvedValue({ sub: record._id.toString() });
       users.findById.mockResolvedValue(record);
@@ -66,7 +102,7 @@ describe('BingoGateway', () => {
       const { error, data } = await connect({ token: 'fake-jwt' });
 
       expect(error).toBeUndefined();
-      expect(data.userId).toBe(record._id.toString());
+      expect(data).toEqual({ userId: record._id.toString() });
     });
 
     it.each([
@@ -175,6 +211,71 @@ describe('BingoGateway', () => {
         gateway.handleJoinRoom(socket as unknown as Socket, roomId),
       ).resolves.toEqual({ ok: false });
       expect(bingo.isHostOfRoom).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handleConnection', () => {
+    const client = (data: object) => ({
+      data,
+      join: vi.fn().mockResolvedValue(undefined),
+      emit: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    it('suma al jugador al grupo de los jugadores de su sala', async () => {
+      const socket = client({ playerId: 'player-1', roomId: 'room-1' });
+      bingo.getGameStatus.mockResolvedValue('waiting');
+
+      await gateway.handleConnection(socket as unknown as Socket);
+
+      expect(socket.join).toHaveBeenCalledWith('players:room-1');
+      expect(bingo.getGameStatus).toHaveBeenCalledWith('room-1');
+      expect(socket.emit).not.toHaveBeenCalled();
+    });
+
+    it('le avisa enseguida si la partida ya empezó', async () => {
+      const socket = client({ playerId: 'player-1', roomId: 'room-1' });
+      bingo.getGameStatus.mockResolvedValue('playing');
+
+      await gateway.handleConnection(socket as unknown as Socket);
+
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith('game-started');
+    });
+
+    it('no suma al anfitrión a ningún grupo', async () => {
+      const socket = client({ userId: record._id.toString() });
+
+      await gateway.handleConnection(socket as unknown as Socket);
+
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(bingo.getGameStatus).not.toHaveBeenCalled();
+    });
+
+    it('si falla la base lo loguea y corta la conexión para que reconecte', async () => {
+      const logError = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const socket = client({ playerId: 'player-1', roomId: 'room-1' });
+      bingo.getGameStatus.mockRejectedValue(new Error('mongo caído'));
+
+      await gateway.handleConnection(socket as unknown as Socket);
+
+      expect(logError).toHaveBeenCalledOnce();
+      expect(socket.disconnect).toHaveBeenCalled();
+      logError.mockRestore();
+    });
+  });
+
+  describe('notifyGameStarted', () => {
+    it('avisa solo a los jugadores de la sala', () => {
+      const emit = vi.fn();
+      const to = vi.fn().mockReturnValue({ emit });
+      gateway.server = { to } as unknown as Server;
+
+      gateway.notifyGameStarted('room-1');
+
+      expect(to).toHaveBeenCalledWith('players:room-1');
+      expect(emit).toHaveBeenCalledWith('game-started');
     });
   });
 

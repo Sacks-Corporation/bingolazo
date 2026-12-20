@@ -2,7 +2,9 @@ import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PlayerGuard } from '../auth/guards/player.guard';
 import { BingoController } from './bingo.controller';
+import { BingoGateway } from './bingo.gateway';
 import { BingoService } from './bingo.service';
 
 describe('BingoController', () => {
@@ -12,15 +14,22 @@ describe('BingoController', () => {
     getRoom: vi.fn(),
     getPlayers: vi.fn(),
     startGame: vi.fn(),
+    getCard: vi.fn(),
   };
+  const gateway = { notifyGameStarted: vi.fn() };
 
   beforeEach(async () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       controllers: [BingoController],
-      providers: [{ provide: BingoService, useValue: bingo }],
+      providers: [
+        { provide: BingoService, useValue: bingo },
+        { provide: BingoGateway, useValue: gateway },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(PlayerGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -99,7 +108,7 @@ describe('BingoController', () => {
     expect(bingo.getPlayers).toHaveBeenCalledWith(id.toString(), 'room-1');
   });
 
-  it('inicia la partida de una sala del usuario de la sesión', async () => {
+  it('inicia la partida de una sala del usuario de la sesión y avisa a los jugadores', async () => {
     const id = new Types.ObjectId();
     bingo.startGame.mockResolvedValue(undefined);
 
@@ -116,5 +125,44 @@ describe('BingoController', () => {
       'room-1',
     );
     expect(bingo.startGame).toHaveBeenCalledWith(id.toString(), 'room-1');
+    expect(gateway.notifyGameStarted).toHaveBeenCalledWith('room-1');
+  });
+
+  it('no avisa a los jugadores si no se pudo iniciar', async () => {
+    const error = new Error('409');
+    bingo.startGame.mockRejectedValue(error);
+
+    await expect(
+      controller.startGame(
+        {
+          headers: {},
+          user: {
+            _id: new Types.ObjectId(),
+            googleId: 'google-sub-1',
+            email: 'ana@example.test',
+            name: 'Ana',
+          },
+        },
+        'room-1',
+      ),
+    ).rejects.toBe(error);
+    expect(gateway.notifyGameStarted).not.toHaveBeenCalled();
+  });
+
+  it('devuelve el cartón del jugador del token', async () => {
+    const player = {
+      id: 'player-1',
+      name: 'Tomi',
+      cardType: 'digital',
+      roomId: 'room-1',
+      roomCode: 'NIEVE',
+    } as const;
+    const card = { number: 1, size: 3, songs: [] };
+    bingo.getCard.mockResolvedValue(card);
+
+    await expect(controller.getCard({ headers: {}, player })).resolves.toBe(
+      card,
+    );
+    expect(bingo.getCard).toHaveBeenCalledWith(player);
   });
 });

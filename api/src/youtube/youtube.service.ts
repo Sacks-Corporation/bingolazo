@@ -17,6 +17,8 @@ import type { AppConfig, GoogleConfig } from '../config/configuration';
 import { UsersService } from '../users/users.service';
 
 const PLAYLISTS_URL = 'https://www.googleapis.com/youtube/v3/playlists';
+const PLAYLIST_ITEMS_URL =
+  'https://www.googleapis.com/youtube/v3/playlistItems';
 // El máximo que acepta YouTube por página.
 const PAGE_SIZE = 50;
 const PLAYLIST_PARTS = 'snippet,contentDetails,status';
@@ -31,6 +33,27 @@ export interface Playlist {
   /** Las privadas se listan, pero el reproductor no las puede usar. */
   privacy: PlaylistPrivacy;
 }
+
+/** Un video que se puede reproducir. */
+export interface Video {
+  id: string;
+  title: string;
+}
+
+interface YoutubePlaylistItem {
+  snippet: { title: string; resourceId: { videoId?: string } };
+  // Los videos borrados llegan como `privacyStatusUnspecified`.
+  status?: { privacyStatus?: string };
+}
+
+interface YoutubePlaylistItemPage {
+  items?: YoutubePlaylistItem[];
+  nextPageToken?: string;
+}
+
+// Solo estos se pueden reproducir: los privados y los borrados siguen en la
+// playlist, pero el reproductor no los muestra.
+const PLAYABLE_PRIVACY = new Set(['public', 'unlisted']);
 
 interface YoutubePlaylist {
   id: string;
@@ -143,6 +166,61 @@ export class YoutubeService {
     }
 
     return toPlaylist(item);
+  }
+
+  /**
+   * Videos que se pueden reproducir de una playlist, en su orden y sin
+   * repetidos. Responde 404 si la playlist ya no existe o es privada de otro
+   * canal.
+   */
+  async getPlaylistVideos(
+    userId: string,
+    playlistId: string,
+  ): Promise<Video[]> {
+    const client = await this.connect(userId);
+    const videos = new Map<string, Video>();
+    let pageToken: string | undefined;
+
+    try {
+      do {
+        const { data } = await client.request<YoutubePlaylistItemPage>({
+          url: PLAYLIST_ITEMS_URL,
+          params: {
+            part: 'snippet,status',
+            playlistId,
+            maxResults: PAGE_SIZE,
+            ...(pageToken && { pageToken }),
+          },
+        });
+
+        for (const { snippet, status } of data.items ?? []) {
+          const id = snippet.resourceId.videoId;
+
+          if (
+            id &&
+            !videos.has(id) &&
+            PLAYABLE_PRIVACY.has(status?.privacyStatus ?? '')
+          ) {
+            videos.set(id, { id, title: snippet.title });
+          }
+        }
+
+        pageToken = data.nextPageToken;
+      } while (pageToken);
+    } catch (error) {
+      const reason = getReason(error);
+
+      if (
+        reason === 'playlistNotFound' ||
+        reason === 'playlistItemsNotAccessible'
+      ) {
+        throw new NotFoundException('La playlist no existe o es privada.');
+      }
+
+      throw this.toHttpException(error);
+    }
+
+    return [...videos.values()];
   }
 
   // Un cliente por pedido: guarda las credenciales de un usuario puntual.

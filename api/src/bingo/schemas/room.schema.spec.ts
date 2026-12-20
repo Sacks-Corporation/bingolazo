@@ -83,6 +83,36 @@ describe('RoomSchema', () => {
     ]);
   });
 
+  it('guarda las canciones y los cartones de la partida iniciada', async () => {
+    const playerId = new Types.ObjectId();
+    const game = {
+      ...room.game,
+      status: 'playing',
+      songs: [{ videoId: 'v1', title: 'Jingle Bells' }],
+      cards: [{ playerId, songs: [0] }],
+    };
+    const document = new RoomModel({ ...room, game });
+
+    await expect(document.validate()).resolves.toBeUndefined();
+    expect(document.toObject().game).toEqual(game);
+  });
+
+  it.each([
+    ['songs.0.videoId', { songs: [{ title: 'Jingle Bells' }] }],
+    ['songs.0.title', { songs: [{ videoId: 'v1' }] }],
+    ['cards.0.playerId', { cards: [{ songs: [0] }] }],
+  ])('rechaza game.%s faltante', async (path, overrides) => {
+    const document = new RoomModel({
+      ...room,
+      game: { ...room.game, ...overrides },
+    });
+
+    await expect(document.validate()).rejects.toHaveProperty([
+      'errors',
+      `game.${path}`,
+    ]);
+  });
+
   it('declara el código único y el borrado automático', () => {
     const indexes = RoomSchema.indexes();
 
