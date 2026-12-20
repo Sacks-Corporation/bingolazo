@@ -28,6 +28,8 @@ export interface AuthContextValue {
   sessionError: boolean;
   /** Entra a una sala y guarda el token. Lanza el error de la API. */
   register: (registration: Registration) => Promise<void>;
+  /** Olvida al jugador y su token: hay que volver a registrarse. */
+  logout: () => void;
   /** Vuelve a validar el token guardado después de un `sessionError`. */
   retry: () => void;
 }

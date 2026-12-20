@@ -26,6 +26,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPlayer(response.player);
   }, []);
 
+  const logout = useCallback(() => {
+    clearToken();
+    setPlayer(null);
+  }, []);
+
   const retry = useCallback(() => {
     setSessionError(false);
     setIsLoading(true);
@@ -70,7 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   return (
-    <AuthContext value={{ player, isLoading, sessionError, register, retry }}>
+    <AuthContext
+      value={{ player, isLoading, sessionError, register, logout, retry }}
+    >
       {children}
     </AuthContext>
   );

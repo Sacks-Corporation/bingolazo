@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar", que empieza la partida y pasa a la pantalla del juego (`#/game/<id>`, en construcción); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar", que empieza la partida y pasa a la pantalla del juego (`#/game/<id>`, en construcción); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio y, cuando empieza la partida, quien juega con cartón digital pasa a su cartón (`/game-board`), que se usa con el celular en horizontal. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
