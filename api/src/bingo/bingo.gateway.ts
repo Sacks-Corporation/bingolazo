@@ -22,6 +22,18 @@ import {
 export const UNAUTHORIZED_ERROR = 'unauthorized';
 export const INTERNAL_ERROR = 'internal';
 
+/** Lo que recibe el anfitrión cuando un jugador canta bingo. */
+export interface BingoCalledEvent {
+  roomId: string;
+  player: PlayerSummary;
+}
+
+/** Lo que recibe el anfitrión cuando un jugador cancela su bingo. */
+export interface BingoCancelledEvent {
+  roomId: string;
+  playerId: string;
+}
+
 /** Lo que recibe el anfitrión cuando entra un jugador a su sala. */
 export interface PlayerJoinedEvent {
   roomId: string;
@@ -129,6 +141,53 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
     return { ok: true };
   }
 
+  /**
+   * Un jugador canta bingo: se le avisa al anfitrión. Qué se hace con el aviso
+   * (pausar, verificar, terminar la partida) queda para el anfitrión. Si falla
+   * la base no se responde `ok: false`: sin ack, la app reintenta.
+   */
+  @SubscribeMessage('bingo')
+  async handleBingo(
+    @ConnectedSocket() client: Socket,
+  ): Promise<{ ok: boolean }> {
+    const player = await this.findCaller(client);
+
+    if (!player) {
+      return { ok: false };
+    }
+
+    const { roomId, id, name, cardType } = player;
+    const event: BingoCalledEvent = {
+      roomId,
+      player: { id, name, cardType },
+    };
+
+    this.server.to(roomId).emit('bingo-called', event);
+
+    return { ok: true };
+  }
+
+  /** El jugador se equivocó: se le avisa al anfitrión que no hay bingo. */
+  @SubscribeMessage('cancel-bingo')
+  async handleCancelBingo(
+    @ConnectedSocket() client: Socket,
+  ): Promise<{ ok: boolean }> {
+    const player = await this.findCaller(client);
+
+    if (!player) {
+      return { ok: false };
+    }
+
+    const event: BingoCancelledEvent = {
+      roomId: player.roomId,
+      playerId: player.id,
+    };
+
+    this.server.to(player.roomId).emit('bingo-cancelled', event);
+
+    return { ok: true };
+  }
+
   notifyPlayerJoined({ roomId, id, name, cardType }: PlayerSession): void {
     const event: PlayerJoinedEvent = {
       roomId,
@@ -140,6 +199,21 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
   notifyGameStarted(roomId: string): void {
     this.server.to(playersGroup(roomId)).emit('game-started');
+  }
+
+  // Solo un jugador que sigue en la sala y con la partida en juego puede
+  // cantar bingo. El anfitrión no tiene `playerId` en el socket.
+  private findCaller(client: Socket): Promise<PlayerSession | null> {
+    const { playerId, roomId } = client.data as {
+      playerId?: unknown;
+      roomId?: unknown;
+    };
+
+    if (typeof playerId !== 'string' || typeof roomId !== 'string') {
+      return Promise.resolve(null);
+    }
+
+    return this.bingo.findPlayerInGame(roomId, playerId);
   }
 
   // Primero se prueba como jugador: su token lleva `audience` y el del

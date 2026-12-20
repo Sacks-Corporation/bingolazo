@@ -106,10 +106,12 @@ Cada sala es un documento de la colección `rooms` con la partida en curso adent
 
 ### WebSocket
 
-La API acepta conexiones Socket.IO en el mismo puerto, para avisarles a `web/` y a `app/` lo que pasa en su sala. El token (el del anfitrión o el del jugador) va en el handshake (`auth: { token }`, nunca en la URL); sin token, con uno inválido o el de un jugador que ya no está en la sala, se rechaza la conexión con el error `unauthorized`. Cada jugador queda al conectarse en el grupo de los jugadores de su sala, separado del grupo del anfitrión, y no puede usar `join-room`. `CORS_ORIGINS` se aplica también acá, pero solo frena los pedidos HTTP de Socket.IO, no una conexión WebSocket directa: lo que protege la sala es el token.
+La API acepta conexiones Socket.IO en el mismo puerto, para avisarles a `web/` y a `app/` lo que pasa en su sala. El token (el del anfitrión o el del jugador) va en el handshake (`auth: { token }`, nunca en la URL); sin token, con uno inválido o el de un jugador que ya no está en la sala, se rechaza la conexión con el error `unauthorized`. Cada jugador queda al conectarse en el grupo de los jugadores de su sala, separado del grupo del anfitrión, y no puede usar `join-room`; el anfitrión, a su vez, no puede usar `bingo` ni `cancel-bingo`. `CORS_ORIGINS` se aplica también acá, pero solo frena los pedidos HTTP de Socket.IO, no una conexión WebSocket directa: lo que protege la sala es el token.
 
 - `join-room` (cliente a API): el cuerpo es el id de la sala y el ack, `{ ok: boolean }`. Solo el anfitrión de la sala entra a su grupo; con una sala ajena, inexistente o un id inválido responde `{ ok: false }`.
 - `player-joined` (API a cliente): `{ roomId, player: { id, name, cardType } }`. Llega a quien está en el grupo de la sala cuando un jugador se registra con `POST /auth/app/register`.
+- `bingo` y `cancel-bingo` (jugador a API, sin cuerpo): el jugador canta bingo o se arrepiente; el ack es `{ ok: boolean }`. Responde `{ ok: false }` si la partida no está en juego o el jugador ya no está en la sala. Por ahora la API solo se lo reenvía al anfitrión: no pausa la música ni cambia el estado de la partida. El mismo jugador puede cantar bingo más de una vez (por ejemplo, si cancela y vuelve a cantar).
+- `bingo-called` (API al anfitrión): `{ roomId, player: { id, name, cardType } }`, cuando un jugador de la sala canta bingo. `bingo-cancelled` (API al anfitrión): `{ roomId, playerId }`, cuando lo cancela. Llegan a quien está en el grupo de la sala.
 - `game-started` (API a jugadores, sin cuerpo): llega a los jugadores de la sala cuando el anfitrión la inicia, y también al conectarse si la partida ya estaba en juego, así no se pierde aunque el jugador se conecte tarde o recargue la página.
 
 ## Ingreso con Google

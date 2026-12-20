@@ -519,18 +519,30 @@ describe('Bingo (e2e)', () => {
             _id: Types.ObjectId;
             hostId?: Types.ObjectId;
             'players._id'?: Types.ObjectId;
+            'game.status'?: string;
           },
           projection?: Record<string, number>,
         ) => {
           let result: object | null = null;
 
           if (filter['players._id']) {
-            // Lo que busca el token de un jugador.
+            // Lo que busca el token de un jugador y, al cantar bingo, la
+            // partida en juego.
+            const statusMatches =
+              !('game.status' in filter) || filter['game.status'] === statusOfA;
+
             result =
+              statusMatches &&
               playerInRoomA &&
               filter._id.equals(roomA) &&
               filter['players._id'].equals(playerOfA)
-                ? { _id: roomA, code: 'NIEVE', players: [{ _id: playerOfA }] }
+                ? {
+                    _id: roomA,
+                    code: 'NIEVE',
+                    players: [
+                      { _id: playerOfA, name: 'Rosa', cardType: 'physical' },
+                    ],
+                  }
                 : null;
           } else if (projection && 'game.status' in projection) {
             result = filter._id.equals(roomA)
@@ -708,6 +720,72 @@ describe('Bingo (e2e)', () => {
 
       await connected(socket);
       await started;
+    });
+
+    describe('bingo', () => {
+      const call = (socket: Socket, message: string) =>
+        socket.timeout(2000).emitWithAck(message) as Promise<{ ok: boolean }>;
+
+      beforeEach(() => {
+        playerInRoomA = true;
+        statusOfA = 'playing';
+      });
+
+      it('avisa al anfitrión de la sala cuando un jugador canta bingo', async () => {
+        const host = await hostSocket();
+        await join(host, roomA.toString());
+        const player = await playerSocket(roomA);
+        const called = new Promise((resolve) =>
+          host.once('bingo-called', resolve),
+        );
+
+        await expect(call(player, 'bingo')).resolves.toEqual({ ok: true });
+        await expect(called).resolves.toEqual({
+          roomId: roomA.toString(),
+          player: {
+            id: playerOfA.toString(),
+            name: 'Rosa',
+            cardType: 'physical',
+          },
+        });
+      });
+
+      it('avisa al anfitrión cuando el jugador cancela su bingo', async () => {
+        const host = await hostSocket();
+        await join(host, roomA.toString());
+        const player = await playerSocket(roomA);
+        const cancelled = new Promise((resolve) =>
+          host.once('bingo-cancelled', resolve),
+        );
+
+        await expect(call(player, 'cancel-bingo')).resolves.toEqual({
+          ok: true,
+        });
+        await expect(cancelled).resolves.toEqual({
+          roomId: roomA.toString(),
+          playerId: playerOfA.toString(),
+        });
+      });
+
+      it('responde ok: false y no avisa si la partida no está en juego', async () => {
+        statusOfA = 'waiting';
+        const host = await hostSocket();
+        await join(host, roomA.toString());
+        const onCalled = vi.fn();
+        host.on('bingo-called', onCalled);
+        const player = await playerSocket(roomA);
+
+        await expect(call(player, 'bingo')).resolves.toEqual({ ok: false });
+        // Cuando vuelve este ack, un aviso ya habría llegado.
+        await join(host, roomA.toString());
+        expect(onCalled).not.toHaveBeenCalled();
+      });
+
+      it('no deja que el anfitrión cante bingo', async () => {
+        const host = await hostSocket();
+
+        await expect(call(host, 'bingo')).resolves.toEqual({ ok: false });
+      });
     });
 
     describe('CORS', () => {

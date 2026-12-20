@@ -694,4 +694,50 @@ describe('BingoService', () => {
       },
     );
   });
+
+  describe('findPlayerInGame', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const findRoom = (room: object | null) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(room) }),
+      });
+
+    it('busca al jugador solo en una partida en juego', async () => {
+      findRoom({
+        _id: roomId,
+        code: 'NIEVE',
+        players: [{ _id: playerId, name: 'Tomi', cardType: 'physical' }],
+      });
+
+      await expect(
+        service.findPlayerInGame(roomId.toString(), playerId.toString()),
+      ).resolves.toEqual({
+        id: playerId.toString(),
+        name: 'Tomi',
+        cardType: 'physical',
+        roomId: roomId.toString(),
+        roomCode: 'NIEVE',
+      });
+      expect(roomModel.findOne).toHaveBeenCalledWith(
+        { _id: roomId, 'players._id': playerId, 'game.status': 'playing' },
+        { code: 1, 'players.$': 1 },
+      );
+    });
+
+    it('devuelve null si la partida no está en juego o el jugador no está', async () => {
+      findRoom(null);
+
+      await expect(
+        service.findPlayerInGame(roomId.toString(), playerId.toString()),
+      ).resolves.toBeNull();
+    });
+
+    it('devuelve null sin consultar la base si un id no es válido', async () => {
+      await expect(
+        service.findPlayerInGame('no-es-un-id', playerId.toString()),
+      ).resolves.toBeNull();
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
 });

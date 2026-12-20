@@ -24,6 +24,7 @@ describe('BingoGateway', () => {
   const bingo = {
     isHostOfRoom: vi.fn(),
     findPlayer: vi.fn(),
+    findPlayerInGame: vi.fn(),
     getGameStatus: vi.fn(),
   };
   const jwt = { verifyAsync: vi.fn() };
@@ -263,6 +264,78 @@ describe('BingoGateway', () => {
       expect(logError).toHaveBeenCalledOnce();
       expect(socket.disconnect).toHaveBeenCalled();
       logError.mockRestore();
+    });
+  });
+
+  describe.each([
+    {
+      message: 'bingo',
+      handle: (socket: Socket) => gateway.handleBingo(socket),
+      event: 'bingo-called',
+      payload: {
+        roomId: 'room-1',
+        player: { id: 'player-1', name: 'Tomi', cardType: 'physical' },
+      },
+    },
+    {
+      message: 'cancel-bingo',
+      handle: (socket: Socket) => gateway.handleCancelBingo(socket),
+      event: 'bingo-cancelled',
+      payload: { roomId: 'room-1', playerId: 'player-1' },
+    },
+  ])('$message', ({ handle, event, payload }) => {
+    const player = {
+      id: 'player-1',
+      name: 'Tomi',
+      cardType: 'physical',
+      roomId: 'room-1',
+      roomCode: 'NIEVE',
+    };
+    let emit: ReturnType<typeof vi.fn>;
+    let to: ReturnType<typeof vi.fn>;
+    const socket = (data: object) => ({ data }) as unknown as Socket;
+
+    beforeEach(() => {
+      emit = vi.fn();
+      to = vi.fn().mockReturnValue({ emit });
+      gateway.server = { to } as unknown as Server;
+    });
+
+    it(`avisa al grupo del anfitrión con ${event}`, async () => {
+      bingo.findPlayerInGame.mockResolvedValue(player);
+
+      await expect(
+        handle(socket({ playerId: 'player-1', roomId: 'room-1' })),
+      ).resolves.toEqual({ ok: true });
+      expect(bingo.findPlayerInGame).toHaveBeenCalledWith('room-1', 'player-1');
+      expect(to).toHaveBeenCalledWith('room-1');
+      expect(emit).toHaveBeenCalledWith(event, payload);
+    });
+
+    it('responde ok: false si la partida no está en juego o el jugador ya no está', async () => {
+      bingo.findPlayerInGame.mockResolvedValue(null);
+
+      await expect(
+        handle(socket({ playerId: 'player-1', roomId: 'room-1' })),
+      ).resolves.toEqual({ ok: false });
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('responde ok: false al anfitrión sin consultar la base', async () => {
+      await expect(
+        handle(socket({ userId: record._id.toString() })),
+      ).resolves.toEqual({ ok: false });
+      expect(bingo.findPlayerInGame).not.toHaveBeenCalled();
+    });
+
+    // La app reintenta si no hay ack, pero no ante un ok: false.
+    it('propaga una falla de la base en lugar de responder ok: false', async () => {
+      bingo.findPlayerInGame.mockRejectedValue(new Error('mongo caído'));
+
+      await expect(
+        handle(socket({ playerId: 'player-1', roomId: 'room-1' })),
+      ).rejects.toThrow('mongo caído');
+      expect(emit).not.toHaveBeenCalled();
     });
   });
 

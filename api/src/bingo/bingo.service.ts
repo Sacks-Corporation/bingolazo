@@ -313,9 +313,22 @@ export class BingoService {
   }
 
   /** Un jugador de una sala, o `null` si la sala o el jugador ya no están. */
-  async findPlayer(
+  findPlayer(roomId: string, playerId: string): Promise<PlayerSession | null> {
+    return this.findPlayerWhere(roomId, playerId, {});
+  }
+
+  /** Como `findPlayer`, pero solo si la partida de la sala está en juego. */
+  findPlayerInGame(
     roomId: string,
     playerId: string,
+  ): Promise<PlayerSession | null> {
+    return this.findPlayerWhere(roomId, playerId, { 'game.status': 'playing' });
+  }
+
+  private async findPlayerWhere(
+    roomId: string,
+    playerId: string,
+    filter: Record<string, unknown>,
   ): Promise<PlayerSession | null> {
     if (!isObjectIdOrHexString(roomId) || !isObjectIdOrHexString(playerId)) {
       return null;
@@ -327,6 +340,7 @@ export class BingoService {
         {
           _id: new Types.ObjectId(roomId),
           'players._id': new Types.ObjectId(playerId),
+          ...filter,
         },
         { code: 1, 'players.$': 1 },
       )
