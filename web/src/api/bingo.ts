@@ -1,5 +1,15 @@
-import type { GameSetup, Player, Room, RoomSummary } from '../types/bingo';
+import type {
+  GameSetup,
+  GameSongs,
+  Playback,
+  Player,
+  Room,
+  RoomSummary,
+} from '../types/bingo';
 import { api } from './client';
+
+// Los avances se mandan de a uno: un pedido colgado frenaría a los siguientes.
+const SAVE_TIMEOUT_MS = 10_000;
 
 export async function createRoom(setup: GameSetup): Promise<Room> {
   const { data } = await api.post<Room>('/bingo/rooms', setup);
@@ -25,4 +35,21 @@ export async function getPlayers(id: string): Promise<Player[]> {
   );
 
   return data;
+}
+
+export async function getGameSongs(id: string): Promise<GameSongs> {
+  const { data } = await api.get<GameSongs>(
+    `/bingo/rooms/${encodeURIComponent(id)}/songs`,
+  );
+
+  return data;
+}
+
+export async function savePlayback(
+  id: string,
+  playback: Playback,
+): Promise<void> {
+  await api.put(`/bingo/rooms/${encodeURIComponent(id)}/playback`, playback, {
+    timeout: SAVE_TIMEOUT_MS,
+  });
 }

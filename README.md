@@ -37,7 +37,7 @@ Puertos fijos (si están ocupados, el arranque falla):
 | `web/`    | `http://localhost:5173` |
 | `app/`    | `http://localhost:5174` |
 
-`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar", que empieza la partida y pasa a la pantalla del juego (`#/game/<id>`, en construcción); `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio y, cuando empieza la partida, quien juega con cartón digital pasa a su cartón (`/game-board`), que se usa con el celular en horizontal y canta bingo solo al completarse, y quien juega con cartón físico pasa al botón de bingo (`/bingo-button`), que avisa al anfitrión y se puede cancelar. `app/` está pensada para celular y desde una PC muestra un aviso.
+`web/` tiene la pantalla de ingreso con Google (`#/login`) y, al entrar, la de playlist y ajustes de la partida (`#/game/setup`), que crea la sala y pasa a la sala de espera (`#/game/<id>/room-setup`), con el QR y el código para entrar, el listado de jugadores (se completa en vivo) y el botón "Iniciar", que empieza la partida y pasa a la pantalla del juego (`#/game/<id>`), que hace sonar un fragmento de cada canción sin mostrar su título, lo revela en un intervalo con cuenta regresiva (con un pitido por segundo) y sigue sola, con controles para pausar, repetir o adelantar; `app/` tiene el ingreso del jugador (`/register`), que pide el nombre y el tipo de cartón y, si no se llegó con el QR, también el código de la sala; después de entrar muestra un mensaje de espera provisorio y, cuando empieza la partida, quien juega con cartón digital pasa a su cartón (`/game-board`), que se usa con el celular en horizontal y canta bingo solo al completarse, y quien juega con cartón físico pasa al botón de bingo (`/bingo-button`), que avisa al anfitrión y se puede cancelar. `app/` está pensada para celular y desde una PC muestra un aviso.
 
 ## Publicación
 
@@ -122,6 +122,8 @@ La API acepta conexiones Socket.IO en el mismo puerto, para avisarles a `web/` y
 ### Fragmento de cada canción
 
 Al iniciar la partida la API pide a YouTube la duración de cada video (de a 50) y saca los que no se pueden insertar en otro sitio. Cada fragmento arranca en un segundo al azar entre el 25 % y el 60 % del video, para saltear la intro, sin acercarse a menos de 10 segundos del final (`api/src/bingo/fragment-start.ts`). Si el video es corto arranca lo más tarde que entra, y en 0 si no entra o no se sabe cuánto dura (por ejemplo, si falla ese pedido: la partida arranca igual). El segundo queda guardado, así que repetir una canción repite el mismo fragmento.
+
+El reproductor queda tapado mientras suena la canción. **Antes de publicar hay que revisarlo:** las reglas de la API de YouTube no permiten taparlo ([Required Minimum Functionality](https://developers.google.com/youtube/terms/required-minimum-functionality), "Overlays and frames"). Sirve para jugar en casa.
 
 ## Ingreso con Google
 

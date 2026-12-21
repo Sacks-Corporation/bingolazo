@@ -1,0 +1,73 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { savePlayback } from '../../api/bingo';
+import type { Playback } from '../../types/bingo';
+import { isRetryable } from './usePlayers';
+
+const RETRY_DELAY_MS = 3000;
+
+interface SaveQueue {
+  roomId: string;
+  /** Lo último que falta mandar. */
+  pending: Playback | null;
+  isSending: boolean;
+  /** false al salir de la pantalla: ya no se reintenta. */
+  isActive: boolean;
+  retryTimer?: ReturnType<typeof setTimeout>;
+}
+
+async function flush(queue: SaveQueue): Promise<void> {
+  if (queue.isSending) {
+    return;
+  }
+
+  clearTimeout(queue.retryTimer);
+  queue.isSending = true;
+
+  while (queue.pending) {
+    const playback = queue.pending;
+    queue.pending = null;
+
+    try {
+      await savePlayback(queue.roomId, playback);
+    } catch (error) {
+      if (queue.isActive && isRetryable(error)) {
+        // Si mientras tanto llegó uno más nuevo, se reintenta con ese.
+        queue.pending ??= playback;
+        queue.retryTimer = setTimeout(() => void flush(queue), RETRY_DELAY_MS);
+        break;
+      }
+    }
+  }
+
+  queue.isSending = false;
+}
+
+/**
+ * Guarda en la API por dónde va la partida, de a un pedido por vez: si hay
+ * cambios mientras uno está en curso, después se manda solo el último. Las
+ * fallas no se informan: la música sigue y el próximo pedido lo corrige.
+ */
+export function useSavePlayback(roomId: string) {
+  const queueRef = useRef<SaveQueue>({
+    roomId,
+    pending: null,
+    isSending: false,
+    isActive: true,
+  });
+
+  useEffect(() => {
+    const queue = queueRef.current;
+    queue.isActive = true;
+    void flush(queue);
+
+    return () => {
+      queue.isActive = false;
+      clearTimeout(queue.retryTimer);
+    };
+  }, []);
+
+  return useCallback((playback: Playback) => {
+    queueRef.current.pending = playback;
+    void flush(queueRef.current);
+  }, []);
+}

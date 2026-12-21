@@ -29,7 +29,7 @@ function mergePlayers(...lists: Player[][]): Player[] {
 
 // Los reintentos solo sirven si la falla puede pasar sola: red caída o API con
 // problemas. Un 404 (la sala ya no está) o un 401 (se cierra la sesión) no.
-function isRetryable(error: unknown): boolean {
+export function isRetryable(error: unknown): boolean {
   if (!axios.isAxiosError(error)) {
     return false;
   }

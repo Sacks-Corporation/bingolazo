@@ -54,6 +54,19 @@
 
   /* Estados */
   --color-success: #4caf7a;
+
+  /* Ecualizador de la canción que suena */
+  --animate-equalizer: equalizer 1s ease-in-out infinite;
+
+  @keyframes equalizer {
+    0%,
+    100% {
+      transform: scaleY(0.4);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
 }
 
 @layer base {

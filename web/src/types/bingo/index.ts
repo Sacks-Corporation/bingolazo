@@ -71,3 +71,56 @@ export interface ClientToServerEvents {
     ack: (response: JoinRoomResponse) => void,
   ) => void;
 }
+
+export interface GameSong {
+  /** Id del video de YouTube. */
+  id: string;
+  title: string;
+  /** Segundo del video en el que arranca el fragmento. */
+  start: number;
+}
+
+export type PlaybackPhase = 'playing' | 'interval' | 'finished';
+
+/** Por dónde va la partida, tal como se guarda en la API. */
+export interface Playback {
+  /** Posición en `songs` de la canción actual. */
+  current: number;
+  phase: PlaybackPhase;
+  isPaused: boolean;
+  /** Posiciones de las canciones ya reveladas, en el orden en que salieron. */
+  played: number[];
+}
+
+export interface GameSongs {
+  duration: GameDuration;
+  /** Segundos de pausa entre canciones. */
+  interval: number;
+  /** En el orden en que suenan. */
+  songs: GameSong[];
+  playback: Playback;
+}
+
+/** `notStarted`: la partida no está en juego. */
+export type GameSongsState =
+  | { status: 'loading' | 'notFound' | 'notStarted' | 'error' }
+  | { status: 'ready'; game: GameSongs };
+
+/** `loading`: se pidió la canción y todavía no empezó a sonar. */
+export type FragmentPhase = 'loading' | PlaybackPhase | 'error';
+
+/** Por dónde va el reproductor de la TV. */
+export interface FragmentState {
+  current: number;
+  phase: FragmentPhase;
+  isPaused: boolean;
+  /** El navegador no dejó arrancar el audio: hace falta un clic. */
+  isAutoplayBlocked: boolean;
+  /** El reproductor de YouTube ya puede recibir canciones. */
+  isPlayerReady: boolean;
+  played: number[];
+  /** Segundos que le quedan al fragmento. */
+  remaining: number;
+  /** Milisegundos que le quedan al intervalo. */
+  intervalLeft: number;
+}
