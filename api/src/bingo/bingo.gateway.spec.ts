@@ -8,6 +8,7 @@ import { UsersService } from '../users/users.service';
 import {
   BingoGateway,
   INTERNAL_ERROR,
+  MAX_PLAYBACK_READS,
   UNAUTHORIZED_ERROR,
 } from './bingo.gateway';
 import { BingoService } from './bingo.service';
@@ -25,7 +26,7 @@ describe('BingoGateway', () => {
     isHostOfRoom: vi.fn(),
     findPlayer: vi.fn(),
     findPlayerInGame: vi.fn(),
-    getGameStatus: vi.fn(),
+    getPlaybackEvent: vi.fn(),
   };
   const jwt = { verifyAsync: vi.fn() };
   const users = { findById: vi.fn() };
@@ -223,24 +224,75 @@ describe('BingoGateway', () => {
       disconnect: vi.fn(),
     });
 
-    it('suma al jugador al grupo de los jugadores de su sala', async () => {
-      const socket = client({ playerId: 'player-1', roomId: 'room-1' });
-      bingo.getGameStatus.mockResolvedValue('waiting');
+    const playback = (song: number) => ({
+      song,
+      total: 9,
+      phase: 'interval' as const,
+      isPaused: true,
+    });
+    const playerClient = () =>
+      client({ playerId: 'player-1', roomId: 'room-1' });
+    const connectPlayer = (socket: ReturnType<typeof client>) =>
+      gateway.handleConnection(socket as unknown as Socket);
+    const notify = (song: number) => {
+      const to = vi.fn().mockReturnValue({ emit: vi.fn() });
+      gateway.server = { to } as unknown as Server;
+      gateway.notifyPlaybackChanged('room-1', playback(song));
+    };
 
-      await gateway.handleConnection(socket as unknown as Socket);
+    it('suma al jugador al grupo de los jugadores de su sala', async () => {
+      const socket = playerClient();
+      bingo.getPlaybackEvent.mockResolvedValue(null);
+
+      await connectPlayer(socket);
 
       expect(socket.join).toHaveBeenCalledWith('players:room-1');
-      expect(bingo.getGameStatus).toHaveBeenCalledWith('room-1');
+      expect(bingo.getPlaybackEvent).toHaveBeenCalledExactlyOnceWith('room-1');
       expect(socket.emit).not.toHaveBeenCalled();
     });
 
-    it('le avisa enseguida si la partida ya empezó', async () => {
-      const socket = client({ playerId: 'player-1', roomId: 'room-1' });
-      bingo.getGameStatus.mockResolvedValue('playing');
+    it('si la partida ya empezó le avisa y le informa por dónde va', async () => {
+      const socket = playerClient();
+      bingo.getPlaybackEvent.mockResolvedValue(playback(3));
 
-      await gateway.handleConnection(socket as unknown as Socket);
+      await connectPlayer(socket);
 
-      expect(socket.emit).toHaveBeenCalledExactlyOnceWith('game-started');
+      expect(bingo.getPlaybackEvent).toHaveBeenCalledOnce();
+      expect(socket.emit.mock.calls).toEqual([
+        ['game-started'],
+        ['playback-changed', playback(3)],
+      ]);
+    });
+
+    it('vuelve a leer si el avance cambió mientras leía', async () => {
+      const socket = playerClient();
+      bingo.getPlaybackEvent
+        .mockImplementationOnce(() => {
+          notify(4);
+          return Promise.resolve(playback(3));
+        })
+        .mockResolvedValue(playback(4));
+
+      await connectPlayer(socket);
+
+      expect(bingo.getPlaybackEvent).toHaveBeenCalledTimes(2);
+      expect(socket.emit.mock.calls).toEqual([
+        ['game-started'],
+        ['playback-changed', playback(4)],
+      ]);
+    });
+
+    it('deja de releer si los avisos no paran', async () => {
+      const socket = playerClient();
+      bingo.getPlaybackEvent.mockImplementation(() => {
+        notify(4);
+        return Promise.resolve(playback(4));
+      });
+
+      await connectPlayer(socket);
+
+      expect(bingo.getPlaybackEvent).toHaveBeenCalledTimes(MAX_PLAYBACK_READS);
+      expect(socket.emit).toHaveBeenCalledWith('playback-changed', playback(4));
     });
 
     it('no suma al anfitrión a ningún grupo', async () => {
@@ -249,7 +301,7 @@ describe('BingoGateway', () => {
       await gateway.handleConnection(socket as unknown as Socket);
 
       expect(socket.join).not.toHaveBeenCalled();
-      expect(bingo.getGameStatus).not.toHaveBeenCalled();
+      expect(bingo.getPlaybackEvent).not.toHaveBeenCalled();
     });
 
     it('si falla la base lo loguea y corta la conexión para que reconecte', async () => {
@@ -257,7 +309,7 @@ describe('BingoGateway', () => {
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
       const socket = client({ playerId: 'player-1', roomId: 'room-1' });
-      bingo.getGameStatus.mockRejectedValue(new Error('mongo caído'));
+      bingo.getPlaybackEvent.mockRejectedValue(new Error('mongo caído'));
 
       await gateway.handleConnection(socket as unknown as Socket);
 
@@ -349,6 +401,25 @@ describe('BingoGateway', () => {
 
       expect(to).toHaveBeenCalledWith('players:room-1');
       expect(emit).toHaveBeenCalledWith('game-started');
+    });
+  });
+
+  describe('notifyPlaybackChanged', () => {
+    it('avisa solo a los jugadores de la sala', () => {
+      const emit = vi.fn();
+      const to = vi.fn().mockReturnValue({ emit });
+      gateway.server = { to } as unknown as Server;
+      const event = {
+        song: 2,
+        total: 9,
+        phase: 'playing' as const,
+        isPaused: false,
+      };
+
+      gateway.notifyPlaybackChanged('room-1', event);
+
+      expect(to).toHaveBeenCalledWith('players:room-1');
+      expect(emit).toHaveBeenCalledWith('playback-changed', event);
     });
   });
 

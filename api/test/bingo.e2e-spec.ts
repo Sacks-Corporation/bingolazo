@@ -311,6 +311,12 @@ describe('Bingo (e2e)', () => {
       expect(filter).toEqual({ _id: roomId, 'game.status': 'waiting' });
       expect(update.$set['game.status']).toBe('playing');
       expect(update.$set['game.songs']).toHaveLength(9);
+      expect(update.$set['game.playback']).toEqual({
+        current: 0,
+        phase: 'playing',
+        isPaused: false,
+        played: [],
+      });
       expect(update.$set['game.cards']).toEqual([
         { playerId, songs: expect.any(Array) },
       ]);
@@ -358,6 +364,116 @@ describe('Bingo (e2e)', () => {
 
     it('responde 404 si el id no es válido', async () => {
       await startGame('no-es-un-id').expect(404);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('avance de la partida', () => {
+    const roomId = new Types.ObjectId();
+    const songs = [
+      { videoId: 'v1', title: 'Tema 1', start: 40 },
+      { videoId: 'v2', title: 'Tema 2', start: 55 },
+    ];
+    const playback = {
+      current: 1,
+      phase: 'interval',
+      isPaused: false,
+      played: [0, 1],
+    };
+    const query = (room: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(room) }),
+    });
+    const room = (status: string) => ({
+      _id: roomId,
+      game: { status, duration: 45, interval: 5, songs, playback },
+    });
+    const getGameSongs = (id = roomId.toString()) =>
+      request(app.getHttpServer())
+        .get(`/bingo/rooms/${id}/songs`)
+        .set('Authorization', authorization);
+    const putPlayback = (payload: object, id = roomId.toString()) =>
+      request(app.getHttpServer())
+        .put(`/bingo/rooms/${id}/playback`)
+        .set('Authorization', authorization)
+        .send(payload);
+
+    beforeEach(() => {
+      roomModel.findOne.mockReturnValue(query(room('playing')));
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+    });
+
+    it('GET songs responde 200 con las canciones y el avance', async () => {
+      const response = await getGameSongs().expect(200);
+
+      expect(response.body).toEqual({
+        duration: 45,
+        interval: 5,
+        songs: [
+          { id: 'v1', title: 'Tema 1', start: 40 },
+          { id: 'v2', title: 'Tema 2', start: 55 },
+        ],
+        playback,
+      });
+    });
+
+    it('PUT playback responde 204 y guarda la foto completa', async () => {
+      const response = await putPlayback(playback).expect(204);
+
+      expect(response.body).toEqual({});
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $set: { 'game.playback': playback },
+      });
+    });
+
+    it.each([
+      ['sin current', { current: undefined }],
+      ['con current negativo', { current: -1 }],
+      ['con current decimal', { current: 0.5 }],
+      ['con current fuera de la lista', { current: 2 }],
+      ['con una phase que no existe', { phase: 'loading' }],
+      ['con isPaused como texto', { isPaused: 'false' }],
+      ['sin played', { played: undefined }],
+      ['con played que no es una lista', { played: 1 }],
+      ['con played repetidos', { played: [0, 0] }],
+      ['con played negativos', { played: [-1] }],
+      ['con played decimales', { played: [0.5] }],
+      ['con played fuera de la lista', { played: [5] }],
+      [
+        'con demasiados played',
+        { played: Array.from({ length: 5001 }, (_, i) => i) },
+      ],
+      ['con una propiedad extra', { songs: [] }],
+    ])('PUT playback responde 400 %s', async (_name, changes) => {
+      await putPlayback({ ...playback, ...changes }).expect(400);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responden 401 sin sesión', async () => {
+      const path = `/bingo/rooms/${roomId.toString()}`;
+
+      await request(app.getHttpServer()).get(`${path}/songs`).expect(401);
+      await request(app.getHttpServer())
+        .put(`${path}/playback`)
+        .send(playback)
+        .expect(401);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [404, 'no existe o es ajena', null],
+      [409, 'no empezó', room('waiting')],
+      [409, 'ya terminó', room('finished')],
+    ])('responden %i si la partida %s', async (code, _name, current) => {
+      roomModel.findOne.mockReturnValue(query(current));
+
+      await getGameSongs().expect(code);
+      await putPlayback(playback).expect(code);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responden 404 si el id no es válido', async () => {
+      await getGameSongs('no-es-un-id').expect(404);
+      await putPlayback(playback, 'no-es-un-id').expect(404);
       expect(roomModel.findOne).not.toHaveBeenCalled();
     });
   });
@@ -497,6 +613,7 @@ describe('Bingo (e2e)', () => {
     // El jugador está en la sala A solo cuando el test lo dice.
     let playerInRoomA = false;
     let statusOfA = 'waiting';
+    const songsOfA = [{ videoId: 'v1' }, { videoId: 'v2' }];
     const playerOfA = new Types.ObjectId();
     const join = (socket: Socket, roomId: unknown) =>
       socket.timeout(2000).emitWithAck('join-room', roomId) as Promise<{
@@ -546,7 +663,7 @@ describe('Bingo (e2e)', () => {
                 : null;
           } else if (projection && 'game.status' in projection) {
             result = filter._id.equals(roomA)
-              ? { game: { status: statusOfA } }
+              ? { game: { status: statusOfA, songs: songsOfA } }
               : null;
           } else {
             result =
@@ -720,6 +837,62 @@ describe('Bingo (e2e)', () => {
 
       await connected(socket);
       await started;
+    });
+
+    it('le informa por dónde va al que llega con la partida empezada', async () => {
+      playerInRoomA = true;
+      statusOfA = 'playing';
+      const socket = connect({ token: await playerToken(roomA) });
+      const changed = new Promise((resolve) =>
+        socket.once('playback-changed', resolve),
+      );
+
+      await connected(socket);
+      await expect(changed).resolves.toEqual({
+        song: 1,
+        total: 2,
+        phase: 'playing',
+        isPaused: false,
+      });
+    });
+
+    it('avisa a los jugadores, sin la canción, cuando cambia el avance', async () => {
+      playerInRoomA = true;
+      const player = await playerSocket(roomA);
+      const host = await hostSocket();
+      await join(host, roomA.toString());
+      const onHost = vi.fn();
+      host.on('playback-changed', onHost);
+      const changed = new Promise((resolve) =>
+        player.once('playback-changed', resolve),
+      );
+      roomModel.findOne.mockImplementationOnce(() => ({
+        lean: () => ({
+          exec: () =>
+            Promise.resolve({
+              _id: roomA,
+              game: { status: 'playing', songs: songsOfA },
+            }),
+        }),
+      }));
+      roomModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve({ _id: roomA }) }),
+      });
+
+      await request(app.getHttpServer())
+        .put(`/bingo/rooms/${roomA.toString()}/playback`)
+        .set('Authorization', authorization)
+        .send({ current: 1, phase: 'interval', isPaused: false, played: [1] })
+        .expect(204);
+
+      await expect(changed).resolves.toEqual({
+        song: 2,
+        total: 2,
+        phase: 'interval',
+        isPaused: false,
+      });
+      await join(host, roomA.toString());
+      expect(onHost).not.toHaveBeenCalled();
     });
 
     describe('bingo', () => {

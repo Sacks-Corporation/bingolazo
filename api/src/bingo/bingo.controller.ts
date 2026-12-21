@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -17,12 +18,14 @@ import { PlayerGuard, type PlayerRequest } from '../auth/guards/player.guard';
 import { BingoGateway } from './bingo.gateway';
 import {
   BingoService,
+  type GameSongs,
   type PlayerCard,
   type PlayerSummary,
   type RoomResult,
   type RoomSummary,
 } from './bingo.service';
 import { CreateRoomDto } from './dto/create-room.dto';
+import { UpdatePlaybackDto } from './dto/update-playback.dto';
 
 @Controller('bingo')
 export class BingoController {
@@ -67,9 +70,38 @@ export class BingoController {
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
   ): Promise<void> {
-    await this.bingo.startGame(request.user._id.toString(), id);
+    const playback = await this.bingo.startGame(
+      request.user._id.toString(),
+      id,
+    );
     // También al repetir el pedido: avisar de nuevo no cambia nada en `app`.
     this.gateway.notifyGameStarted(id);
+    this.gateway.notifyPlaybackChanged(id, playback);
+  }
+
+  @Get('rooms/:id/songs')
+  @UseGuards(JwtAuthGuard)
+  getGameSongs(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<GameSongs> {
+    return this.bingo.getGameSongs(request.user._id.toString(), id);
+  }
+
+  @Put('rooms/:id/playback')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  async savePlayback(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: UpdatePlaybackDto,
+  ): Promise<void> {
+    const playback = await this.bingo.savePlayback(
+      request.user._id.toString(),
+      id,
+      dto,
+    );
+    this.gateway.notifyPlaybackChanged(id, playback);
   }
 
   // Las canciones del cartón del jugador, en el orden en que se muestran.

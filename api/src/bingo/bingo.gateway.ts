@@ -15,12 +15,15 @@ import { findUserByToken } from '../auth/user-from-token';
 import { UsersService } from '../users/users.service';
 import {
   BingoService,
+  type PlaybackChangedEvent,
   type PlayerSession,
   type PlayerSummary,
 } from './bingo.service';
 
 export const UNAUTHORIZED_ERROR = 'unauthorized';
 export const INTERNAL_ERROR = 'internal';
+/** Veces que se relee el avance si cambia mientras se lee. */
+export const MAX_PLAYBACK_READS = 3;
 
 /** Lo que recibe el anfitrión cuando un jugador canta bingo. */
 export interface BingoCalledEvent {
@@ -55,6 +58,9 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer() server!: Server;
 
   private readonly logger = new Logger(BingoGateway.name);
+  // Cuántos avances se avisaron, de cualquier sala: dice si hubo uno mientras
+  // se leía de la base.
+  private playbackVersion = 0;
 
   constructor(
     private readonly bingo: BingoService,
@@ -95,8 +101,9 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
   /**
    * Suma al jugador al grupo de su sala. Si la partida ya había empezado (se
-   * conectó tarde o recargó la página) se lo avisa enseguida: se entra al
-   * grupo antes de consultar, así que el aviso no se pierde en ningún orden.
+   * conectó tarde o recargó la página) se lo avisa enseguida, con por dónde
+   * va: se entra al grupo antes de consultar, así que el aviso no se pierde en
+   * ningún orden.
    */
   async handleConnection(client: Socket): Promise<void> {
     const roomId: unknown = client.data.roomId;
@@ -108,8 +115,12 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
     try {
       await client.join(playersGroup(roomId));
 
-      if ((await this.bingo.getGameStatus(roomId)) === 'playing') {
+      const playback = await this.readPlayback(roomId);
+
+      // Solo hay avance si la partida está en juego.
+      if (playback) {
         client.emit('game-started');
+        client.emit('playback-changed', playback);
       }
     } catch (error) {
       this.logger.error('No se pudo sumar a un jugador a su sala.', error);
@@ -199,6 +210,30 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
   notifyGameStarted(roomId: string): void {
     this.server.to(playersGroup(roomId)).emit('game-started');
+  }
+
+  notifyPlaybackChanged(roomId: string, event: PlaybackChangedEvent): void {
+    this.playbackVersion++;
+    this.server.to(playersGroup(roomId)).emit('playback-changed', event);
+  }
+
+  // Si se avisa un cambio mientras se lee, el jugador ya lo recibió y lo leído
+  // puede ser anterior: mandarlo lo dejaría atrasado.
+  private async readPlayback(
+    roomId: string,
+  ): Promise<PlaybackChangedEvent | null> {
+    let playback: PlaybackChangedEvent | null = null;
+
+    for (let read = 0; read < MAX_PLAYBACK_READS; read++) {
+      const version = this.playbackVersion;
+      playback = await this.bingo.getPlaybackEvent(roomId);
+
+      if (version === this.playbackVersion) {
+        break;
+      }
+    }
+
+    return playback;
   }
 
   // Solo un jugador que sigue en la sala y con la partida en juego puede

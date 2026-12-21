@@ -9,7 +9,7 @@ function pickRandom<T>(items: T[], random: () => number): T {
   return items[Math.floor(random() * items.length)];
 }
 
-function shuffle<T>(items: T[], random: () => number): T[] {
+export function shuffle<T>(items: T[], random: () => number): T[] {
   const shuffled = [...items];
 
   for (let i = shuffled.length - 1; i > 0; i--) {

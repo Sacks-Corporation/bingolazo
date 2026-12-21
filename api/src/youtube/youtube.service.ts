@@ -15,10 +15,12 @@ import {
 } from '../auth/google-errors';
 import type { AppConfig, GoogleConfig } from '../config/configuration';
 import { UsersService } from '../users/users.service';
+import { parseIsoDuration } from './parse-iso-duration';
 
 const PLAYLISTS_URL = 'https://www.googleapis.com/youtube/v3/playlists';
 const PLAYLIST_ITEMS_URL =
   'https://www.googleapis.com/youtube/v3/playlistItems';
+const VIDEOS_URL = 'https://www.googleapis.com/youtube/v3/videos';
 // El máximo que acepta YouTube por página.
 const PAGE_SIZE = 50;
 const PLAYLIST_PARTS = 'snippet,contentDetails,status';
@@ -38,6 +40,16 @@ export interface Playlist {
 export interface Video {
   id: string;
   title: string;
+  /** Duración en segundos, si YouTube la informa. */
+  length?: number;
+}
+
+interface YoutubeVideoPage {
+  items?: {
+    id: string;
+    contentDetails?: { duration?: string };
+    status?: { embeddable?: boolean };
+  }[];
 }
 
 interface YoutubePlaylistItem {
@@ -170,8 +182,8 @@ export class YoutubeService {
 
   /**
    * Videos que se pueden reproducir de una playlist, en su orden y sin
-   * repetidos. Responde 404 si la playlist ya no existe o es privada de otro
-   * canal.
+   * repetidos, sin los que no se pueden insertar en otro sitio. Responde 404
+   * si la playlist ya no existe o es privada de otro canal.
    */
   async getPlaylistVideos(
     userId: string,
@@ -220,7 +232,57 @@ export class YoutubeService {
       throw this.toHttpException(error);
     }
 
-    return [...videos.values()];
+    return this.addVideoDetails(client, [...videos.values()]);
+  }
+
+  // Suma la duración y saca los videos que el reproductor no puede mostrar.
+  // Si YouTube falla acá se usan todos sin duración: la partida arranca igual.
+  private async addVideoDetails(
+    client: OAuth2Client,
+    videos: Video[],
+  ): Promise<Video[]> {
+    const details = new Map<
+      string,
+      NonNullable<YoutubeVideoPage['items']>[number]
+    >();
+
+    try {
+      for (let from = 0; from < videos.length; from += PAGE_SIZE) {
+        const { data } = await client.request<YoutubeVideoPage>({
+          url: VIDEOS_URL,
+          params: {
+            part: 'contentDetails,status',
+            id: videos
+              .slice(from, from + PAGE_SIZE)
+              .map(({ id }) => id)
+              .join(','),
+          },
+        });
+
+        for (const item of data.items ?? []) {
+          details.set(item.id, item);
+        }
+      }
+    } catch (error) {
+      const reason = getReason(error);
+
+      this.logger.warn(
+        `No se pudieron leer los datos de los videos: ${describeError(error)}` +
+          (typeof reason === 'string' ? ` (${reason})` : ''),
+      );
+
+      return videos;
+    }
+
+    return videos
+      .filter(({ id }) => details.get(id)?.status?.embeddable !== false)
+      .map((video) => {
+        const length = parseIsoDuration(
+          details.get(video.id)?.contentDetails?.duration,
+        );
+
+        return length === undefined ? video : { ...video, length };
+      });
   }
 
   // Un cliente por pedido: guarda las credenciales de un usuario puntual.

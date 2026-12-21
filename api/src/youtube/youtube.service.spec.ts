@@ -254,6 +254,85 @@ describe('YoutubeService', () => {
       snippet: { title: `Tema ${id}`, resourceId: { videoId: id } },
       status: { privacyStatus },
     });
+    const detail = (id: string, duration = 'PT3M', embeddable = true) => ({
+      id,
+      contentDetails: { duration },
+      status: { embeddable },
+    });
+
+    // Lo que no se indique con `...Once` es el pedido de los datos de los
+    // videos, sin resultados.
+    beforeEach(() => {
+      request.mockResolvedValue({ data: {} });
+    });
+
+    it('suma la duración y excluye los que no se pueden insertar', async () => {
+      request
+        .mockResolvedValueOnce({
+          data: { items: ['v1', 'v2', 'v3', 'v4'].map((id) => video(id)) },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            items: [
+              detail('v1', 'PT3M45S'),
+              detail('v2', 'PT4M', false),
+              detail('v3', 'P0D'),
+            ],
+          },
+        });
+
+      await expect(service.getPlaylistVideos('user-1', 'PL1')).resolves.toEqual(
+        [
+          { id: 'v1', title: 'Tema v1', length: 225 },
+          { id: 'v3', title: 'Tema v3' },
+          // No vino en la respuesta: se conserva sin duración.
+          { id: 'v4', title: 'Tema v4' },
+        ],
+      );
+      expect(request).toHaveBeenNthCalledWith(2, {
+        url: 'https://www.googleapis.com/youtube/v3/videos',
+        params: { part: 'contentDetails,status', id: 'v1,v2,v3,v4' },
+      });
+    });
+
+    it('pide los datos de a 50 videos', async () => {
+      const ids = Array.from({ length: 120 }, (_, i) => `v${i}`);
+      request.mockResolvedValueOnce({
+        data: { items: ids.map((id) => video(id)) },
+      });
+
+      await service.getPlaylistVideos('user-1', 'PL1');
+
+      const batches = request.mock.calls
+        .slice(1)
+        .map((call: unknown[]) =>
+          (call[0] as { params: { id: string } }).params.id.split(','),
+        );
+      expect(batches.map((batch: string[]) => batch.length)).toEqual([
+        50, 50, 20,
+      ]);
+      expect(batches.flat()).toEqual(ids);
+    });
+
+    it('usa todos los videos sin duración si falla el pedido de sus datos', async () => {
+      const warned = vi
+        .spyOn(Reflect.get(service, 'logger'), 'warn')
+        .mockImplementation(() => undefined);
+      const ids = Array.from({ length: 60 }, (_, i) => `v${i}`);
+      request
+        .mockResolvedValueOnce({ data: { items: ids.map((id) => video(id)) } })
+        .mockResolvedValueOnce({
+          data: { items: [detail('v0', 'PT3M', false), detail('v1')] },
+        })
+        .mockRejectedValueOnce(youtubeError(403, 'quotaExceeded'));
+
+      const videos = await service.getPlaylistVideos('user-1', 'PL1');
+
+      expect(videos).toEqual(ids.map((id) => ({ id, title: `Tema ${id}` })));
+      expect(warned).toHaveBeenCalledOnce();
+      expect(String(warned.mock.calls[0][0])).toContain('quotaExceeded');
+      expect(String(warned.mock.calls[0][0])).not.toMatch(/fake-/);
+    });
 
     it('recorre las páginas y devuelve solo los videos que se pueden reproducir', async () => {
       request

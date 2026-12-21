@@ -88,8 +88,9 @@ describe('RoomSchema', () => {
     const game = {
       ...room.game,
       status: 'playing',
-      songs: [{ videoId: 'v1', title: 'Jingle Bells' }],
+      songs: [{ videoId: 'v1', title: 'Jingle Bells', start: 40 }],
       cards: [{ playerId, songs: [0] }],
+      playback: { current: 0, phase: 'playing', isPaused: false, played: [] },
     };
     const document = new RoomModel({ ...room, game });
 
@@ -98,8 +99,9 @@ describe('RoomSchema', () => {
   });
 
   it.each([
-    ['songs.0.videoId', { songs: [{ title: 'Jingle Bells' }] }],
-    ['songs.0.title', { songs: [{ videoId: 'v1' }] }],
+    ['songs.0.videoId', { songs: [{ title: 'Jingle Bells', start: 0 }] }],
+    ['songs.0.title', { songs: [{ videoId: 'v1', start: 0 }] }],
+    ['songs.0.start', { songs: [{ videoId: 'v1', title: 'Jingle Bells' }] }],
     ['cards.0.playerId', { cards: [{ songs: [0] }] }],
   ])('rechaza game.%s faltante', async (path, overrides) => {
     const document = new RoomModel({
@@ -110,6 +112,49 @@ describe('RoomSchema', () => {
     await expect(document.validate()).rejects.toHaveProperty([
       'errors',
       `game.${path}`,
+    ]);
+  });
+
+  it('no le pone un avance a una partida que no empezó', () => {
+    expect(new RoomModel(room).toObject().game).not.toHaveProperty('playback');
+  });
+
+  it.each([
+    ['current', -1],
+    ['current', undefined],
+    ['phase', 'otra'],
+    ['isPaused', undefined],
+  ])('rechaza game.playback.%s = %j', async (field, value) => {
+    const playback = {
+      current: 0,
+      phase: 'playing',
+      isPaused: false,
+      played: [],
+      [field]: value,
+    };
+    const document = new RoomModel({
+      ...room,
+      game: { ...room.game, playback },
+    });
+
+    await expect(document.validate()).rejects.toHaveProperty([
+      'errors',
+      `game.playback.${field}`,
+    ]);
+  });
+
+  it('rechaza un comienzo de canción negativo', async () => {
+    const document = new RoomModel({
+      ...room,
+      game: {
+        ...room.game,
+        songs: [{ videoId: 'v1', title: 'Jingle Bells', start: -1 }],
+      },
+    });
+
+    await expect(document.validate()).rejects.toHaveProperty([
+      'errors',
+      'game.songs.0.start',
     ]);
   });
 

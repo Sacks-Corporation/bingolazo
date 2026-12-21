@@ -12,6 +12,9 @@ import {
 export const GAME_STATUSES = ['waiting', 'playing', 'finished'] as const;
 export type GameStatus = (typeof GAME_STATUSES)[number];
 
+export const PLAYBACK_PHASES = ['playing', 'interval', 'finished'] as const;
+export type PlaybackPhase = (typeof PLAYBACK_PHASES)[number];
+
 /** Una canción de la playlist que puede salir en la partida. */
 @Schema({ _id: false })
 export class Song {
@@ -20,6 +23,10 @@ export class Song {
 
   @Prop({ required: true })
   title!: string;
+
+  // Segundo del video en el que arranca el fragmento.
+  @Prop({ required: true, min: 0 })
+  start!: number;
 }
 
 export const SongSchema = SchemaFactory.createForClass(Song);
@@ -36,6 +43,26 @@ export class Card {
 }
 
 export const CardSchema = SchemaFactory.createForClass(Card);
+
+/** Por dónde va la partida. Lo informa la web del anfitrión. */
+@Schema({ _id: false })
+export class Playback {
+  // Posición en `game.songs` de la canción actual.
+  @Prop({ required: true, min: 0 })
+  current!: number;
+
+  @Prop({ type: String, required: true, enum: PLAYBACK_PHASES })
+  phase!: PlaybackPhase;
+
+  @Prop({ required: true })
+  isPaused!: boolean;
+
+  // Posiciones de las canciones ya reveladas, en el orden en que se revelaron.
+  @Prop({ type: [Number], required: true })
+  played!: number[];
+}
+
+export const PlaybackSchema = SchemaFactory.createForClass(Playback);
 
 /**
  * La partida en curso de una sala. No tiene colección propia: se guarda dentro
@@ -74,6 +101,9 @@ export class Game {
 
   @Prop({ type: [CardSchema], default: undefined })
   cards?: Card[];
+
+  @Prop({ type: PlaybackSchema })
+  playback?: Playback;
 }
 
 export const GameSchema = SchemaFactory.createForClass(Game);

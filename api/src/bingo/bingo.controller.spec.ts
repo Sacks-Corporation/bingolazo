@@ -15,8 +15,28 @@ describe('BingoController', () => {
     getPlayers: vi.fn(),
     startGame: vi.fn(),
     getCard: vi.fn(),
+    getGameSongs: vi.fn(),
+    savePlayback: vi.fn(),
   };
-  const gateway = { notifyGameStarted: vi.fn() };
+  const gateway = {
+    notifyGameStarted: vi.fn(),
+    notifyPlaybackChanged: vi.fn(),
+  };
+  const playbackEvent = {
+    song: 1,
+    total: 9,
+    phase: 'playing',
+    isPaused: false,
+  };
+  const authenticated = (id: Types.ObjectId) => ({
+    headers: {},
+    user: {
+      _id: id,
+      googleId: 'google-sub-1',
+      email: 'ana@example.test',
+      name: 'Ana',
+    },
+  });
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -110,7 +130,7 @@ describe('BingoController', () => {
 
   it('inicia la partida de una sala del usuario de la sesión y avisa a los jugadores', async () => {
     const id = new Types.ObjectId();
-    bingo.startGame.mockResolvedValue(undefined);
+    bingo.startGame.mockResolvedValue(playbackEvent);
 
     await controller.startGame(
       {
@@ -126,6 +146,59 @@ describe('BingoController', () => {
     );
     expect(bingo.startGame).toHaveBeenCalledWith(id.toString(), 'room-1');
     expect(gateway.notifyGameStarted).toHaveBeenCalledWith('room-1');
+    expect(gateway.notifyPlaybackChanged).toHaveBeenCalledWith(
+      'room-1',
+      playbackEvent,
+    );
+  });
+
+  it('devuelve las canciones de una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    const game = { songs: [] };
+    bingo.getGameSongs.mockResolvedValue(game);
+
+    await expect(
+      controller.getGameSongs(authenticated(id), 'room-1'),
+    ).resolves.toBe(game);
+    expect(bingo.getGameSongs).toHaveBeenCalledWith(id.toString(), 'room-1');
+  });
+
+  it('guarda el avance y avisa a los jugadores', async () => {
+    const id = new Types.ObjectId();
+    const dto = {
+      current: 0,
+      phase: 'playing' as const,
+      isPaused: false,
+      played: [],
+    };
+    bingo.savePlayback.mockResolvedValue(playbackEvent);
+
+    await controller.savePlayback(authenticated(id), 'room-1', dto);
+
+    expect(bingo.savePlayback).toHaveBeenCalledWith(
+      id.toString(),
+      'room-1',
+      dto,
+    );
+    expect(gateway.notifyPlaybackChanged).toHaveBeenCalledWith(
+      'room-1',
+      playbackEvent,
+    );
+  });
+
+  it('no avisa a los jugadores si no se pudo guardar el avance', async () => {
+    const error = new Error('409');
+    bingo.savePlayback.mockRejectedValue(error);
+
+    await expect(
+      controller.savePlayback(authenticated(new Types.ObjectId()), 'room-1', {
+        current: 0,
+        phase: 'playing',
+        isPaused: false,
+        played: [],
+      }),
+    ).rejects.toBe(error);
+    expect(gateway.notifyPlaybackChanged).not.toHaveBeenCalled();
   });
 
   it('no avisa a los jugadores si no se pudo iniciar', async () => {

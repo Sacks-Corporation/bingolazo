@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -13,11 +14,19 @@ import {
   type Playlist,
   type Video,
 } from '../youtube/youtube.service';
-import { generateCards } from './card-generator';
+import { generateCards, shuffle } from './card-generator';
 import type { CreateRoomDto } from './dto/create-room.dto';
+import type { UpdatePlaybackDto } from './dto/update-playback.dto';
+import { pickFragmentStart } from './fragment-start';
 import type { GameDuration, GameSize } from './game-settings';
 import { generateRoomCode } from './room-code';
-import type { Game, GameStatus, Song } from './schemas/game.schema';
+import type {
+  Game,
+  GameStatus,
+  Playback,
+  PlaybackPhase,
+  Song,
+} from './schemas/game.schema';
 import type { CardType, Player } from './schemas/player.schema';
 import { Room } from './schemas/room.schema';
 
@@ -31,7 +40,31 @@ export const MAX_CODE_ATTEMPTS = 15;
 export interface RoomResult {
   id: string;
   code: string;
-  game: Omit<Game, 'playlistTitle' | 'videoCount' | 'songs' | 'cards'>;
+  game: Omit<
+    Game,
+    'playlistTitle' | 'videoCount' | 'songs' | 'cards' | 'playback'
+  >;
+}
+
+/** Lo que necesita la web para hacer sonar la partida. */
+export interface GameSongs {
+  duration: GameDuration;
+  interval: number;
+  /** En el orden en que suenan. */
+  songs: (CardSong & { start: number })[];
+  playback: Playback;
+}
+
+/**
+ * Lo que se les informa a los jugadores de por dónde va la partida. No lleva
+ * el título ni el id del video: el celular delataría la canción.
+ */
+export interface PlaybackChangedEvent {
+  /** Número de la canción actual, desde 1. */
+  song: number;
+  total: number;
+  phase: PlaybackPhase;
+  isPaused: boolean;
 }
 
 /** Una canción tal como la ve el jugador. */
@@ -67,6 +100,36 @@ export interface PlayerSummary {
 export interface PlayerSession extends PlayerSummary {
   roomId: string;
   roomCode: string;
+}
+
+// Las salas iniciadas antes de guardar el avance no lo tienen: arrancan de cero.
+function toPlayback(playback: Playback | undefined): Playback {
+  const {
+    current = 0,
+    phase = 'playing',
+    isPaused = false,
+    played = [],
+  } = playback ?? {};
+
+  return { current, phase, isPaused, played: [...played] };
+}
+
+function toPlaybackEvent(
+  { current, phase, isPaused }: Playback,
+  total: number,
+): PlaybackChangedEvent {
+  return { song: current + 1, total, phase, isPaused };
+}
+
+// Los endpoints del avance solo sirven con la partida en juego.
+function assertPlaying(status: GameStatus): void {
+  if (status === 'waiting') {
+    throw new ConflictException('La partida todavía no empezó.');
+  }
+
+  if (status === 'finished') {
+    throw new ConflictException('La partida ya terminó.');
+  }
 }
 
 function toPlayerSummary({ _id, name, cardType }: Player): PlayerSummary {
@@ -135,21 +198,24 @@ export class BingoService {
 
   /**
    * Inicia la partida de una sala del anfitrión: toma las canciones que se
-   * pueden reproducir de la playlist y arma un cartón para cada jugador. Si ya
-   * estaba en juego no hace nada: así se puede repetir el pedido cuando se
-   * pierde la respuesta.
+   * pueden reproducir de la playlist, las mezcla y arma un cartón para cada
+   * jugador. Si ya estaba en juego no cambia nada: así se puede repetir el
+   * pedido cuando se pierde la respuesta. Devuelve por dónde va la partida.
    */
-  async startGame(hostId: string, roomId: string): Promise<void> {
+  async startGame(
+    hostId: string,
+    roomId: string,
+  ): Promise<PlaybackChangedEvent> {
     const room = await this.findHostRoom(hostId, roomId);
 
     if (!room) {
       throw new NotFoundException(ROOM_NOT_FOUND);
     }
 
-    const { status, playlistId, size } = room.game;
+    const { status, playlistId, size, duration } = room.game;
 
     if (status === 'playing') {
-      return;
+      return this.toGameEvent(room.game);
     }
 
     if (status === 'finished') {
@@ -160,7 +226,17 @@ export class BingoService {
       throw new ConflictException('Todavía no entró ningún jugador.');
     }
 
-    const songs = await this.getPlayableSongs(hostId, playlistId, size);
+    const videos = await this.getPlayableVideos(hostId, playlistId, size);
+    // Se mezclan antes de armar los cartones, que guardan posiciones de esta
+    // lista: su orden es el orden en que suenan.
+    const songs: Song[] = shuffle(videos, Math.random).map(
+      ({ id, title, length }) => ({
+        videoId: id,
+        title,
+        start: pickFragmentStart(length, duration),
+      }),
+    );
+    const playback = toPlayback(undefined);
     const cards = generateCards(songs.length, size * size, room.players.length);
 
     // El estado va en el filtro para que comprobar y cambiar sea una sola
@@ -173,6 +249,7 @@ export class BingoService {
           $set: {
             'game.status': 'playing',
             'game.songs': songs,
+            'game.playback': playback,
             'game.cards': room.players.map(({ _id }, index) => ({
               playerId: _id,
               songs: cards[index],
@@ -185,7 +262,7 @@ export class BingoService {
       .exec();
 
     if (started) {
-      return;
+      return toPlaybackEvent(playback, songs.length);
     }
 
     // Otro pedido la cambió en el medio: si la inició, ya está.
@@ -198,6 +275,104 @@ export class BingoService {
     if (current.game.status !== 'playing') {
       throw new ConflictException('La partida ya terminó.');
     }
+
+    return this.toGameEvent(current.game);
+  }
+
+  /** Las canciones de una partida en juego y por dónde va. */
+  async getGameSongs(hostId: string, roomId: string): Promise<GameSongs> {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    const { status, duration, interval, songs = [], playback } = room.game;
+
+    assertPlaying(status);
+
+    return {
+      duration,
+      interval,
+      songs: songs.map(({ videoId, title, start = 0 }) => ({
+        id: videoId,
+        title,
+        start,
+      })),
+      playback: toPlayback(playback),
+    };
+  }
+
+  /**
+   * Guarda por dónde va la partida. Es la foto completa: repetir el pedido no
+   * cambia nada y, si se pierde uno, el siguiente lo corrige.
+   */
+  async savePlayback(
+    hostId: string,
+    roomId: string,
+    dto: UpdatePlaybackDto,
+  ): Promise<PlaybackChangedEvent> {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    const { status, songs = [] } = room.game;
+
+    assertPlaying(status);
+
+    const playback = toPlayback(dto);
+
+    if ([playback.current, ...playback.played].some((i) => i >= songs.length)) {
+      throw new BadRequestException('Esa canción no está en la partida.');
+    }
+
+    const saved = await this.roomModel
+      .findOneAndUpdate(
+        {
+          _id: room._id,
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'playing',
+        },
+        { $set: { 'game.playback': playback } },
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
+
+    if (!saved) {
+      // La sala venció o la partida terminó entre la lectura y la escritura.
+      const current = await this.findHostRoom(hostId, roomId);
+
+      if (!current) {
+        throw new NotFoundException(ROOM_NOT_FOUND);
+      }
+
+      assertPlaying(current.game.status);
+      throw new ServiceUnavailableException(
+        'No pudimos guardar el avance. Probá de nuevo.',
+      );
+    }
+
+    return toPlaybackEvent(playback, songs.length);
+  }
+
+  /** Por dónde va la partida de una sala, o `null` si no está en juego. */
+  async getPlaybackEvent(roomId: string): Promise<PlaybackChangedEvent | null> {
+    if (!isObjectIdOrHexString(roomId)) {
+      return null;
+    }
+
+    const room = await this.roomModel
+      .findOne(
+        { _id: new Types.ObjectId(roomId) },
+        { 'game.status': 1, 'game.songs.videoId': 1, 'game.playback': 1 },
+      )
+      .lean()
+      .exec();
+
+    return room?.game.status === 'playing' ? this.toGameEvent(room.game) : null;
   }
 
   /**
@@ -265,20 +440,6 @@ export class BingoService {
     throw new ServiceUnavailableException(
       'No pudimos armar tu cartón. Probá de nuevo.',
     );
-  }
-
-  /** Estado de la partida de una sala, o `null` si la sala no existe. */
-  async getGameStatus(roomId: string): Promise<GameStatus | null> {
-    if (!isObjectIdOrHexString(roomId)) {
-      return null;
-    }
-
-    const room = await this.roomModel
-      .findOne({ _id: new Types.ObjectId(roomId) }, { 'game.status': 1 })
-      .lean()
-      .exec();
-
-    return room?.game.status ?? null;
   }
 
   /** Si la sala existe y es de ese anfitrión. No lanza si no. */
@@ -369,13 +530,23 @@ export class BingoService {
       .exec();
   }
 
+  private toGameEvent({
+    songs = [],
+    playback,
+  }: {
+    songs?: unknown[];
+    playback?: Playback;
+  }): PlaybackChangedEvent {
+    return toPlaybackEvent(toPlayback(playback), songs.length);
+  }
+
   // Las canciones se leen al iniciar y no al crear la sala: la playlist pudo
   // cambiar mientras se esperaba a los jugadores.
-  private async getPlayableSongs(
+  private async getPlayableVideos(
     hostId: string,
     playlistId: string,
     size: GameSize,
-  ): Promise<Song[]> {
+  ): Promise<Video[]> {
     let videos: Video[];
 
     try {
@@ -399,7 +570,7 @@ export class BingoService {
       );
     }
 
-    return videos.map(({ id, title }) => ({ videoId: id, title }));
+    return videos;
   }
 
   // La playlist pudo cambiar desde que la web la mostró.
