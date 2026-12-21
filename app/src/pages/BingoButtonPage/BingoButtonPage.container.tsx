@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router';
 import { useAuth } from '../../hooks/auth';
 import { useBingoCall, useCard } from '../../hooks/bingo';
+import { useSocket } from '../../hooks/socket';
 import { PATHS } from '../../router/paths';
 import { BingoButtonPage } from './BingoButtonPage';
 
@@ -10,6 +11,7 @@ export function BingoButtonPageContainer() {
   // El cartón dice si la partida empezó y trae el número del cartón.
   const { state, retry } = useCard(isPhysical ? player.id : null);
   const { isCalled, isPending, error, call, cancel } = useBingoCall();
+  const { playback } = useSocket();
 
   if (isLoading) {
     return <BingoButtonPage status="loading" />;
@@ -31,6 +33,7 @@ export function BingoButtonPageContainer() {
       name={player.name}
       roomCode={player.roomCode}
       cardNumber={state.card.number}
+      songNumber={playback?.song}
       isCalled={isCalled}
       isPending={isPending}
       error={error}

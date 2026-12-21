@@ -15,10 +15,23 @@ export interface PlayerCard {
   songs: CardSong[];
 }
 
+export type PlaybackPhase = 'playing' | 'interval' | 'finished';
+
+/** Por dónde va la partida. No dice qué canción suena. */
+export interface PlaybackChangedEvent {
+  /** Número de la canción actual, desde 1. */
+  song: number;
+  total: number;
+  phase: PlaybackPhase;
+  isPaused: boolean;
+}
+
 /** Lo que manda la API por el WebSocket a los jugadores. */
 export interface ServerToClientEvents {
   /** La partida empezó: llega al iniciarla y al conectarse si ya empezó. */
   'game-started': () => void;
+  /** Cambió la canción, la fase o la pausa. Llega también al conectarse. */
+  'playback-changed': (event: PlaybackChangedEvent) => void;
 }
 
 /** La respuesta (ack) de la API a un mensaje del jugador. */

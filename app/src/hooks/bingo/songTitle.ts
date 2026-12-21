@@ -1,3 +1,6 @@
+// web/src/hooks/bingo/songTitle.ts es una copia de este archivo: la TV tiene
+// que mostrar el mismo nombre que el cartón. Hay que cambiar los dos juntos.
+
 // Separadores entre artista y canción. Con espacios alrededor, para no cortar
 // nombres con guion como "Jay-Z".
 const SEPARATOR = /\s+[-–—]\s+/;

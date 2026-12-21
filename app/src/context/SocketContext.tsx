@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { socket } from '../api/socket';
 import { useAuth } from '../hooks/auth';
+import type { PlaybackChangedEvent } from '../types/bingo';
 import type { SocketContextValue } from '../types/socket';
 
 export const SocketContext = createContext<SocketContextValue | null>(null);
@@ -25,6 +26,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const playerId = player?.id ?? null;
   const [isConnected, setIsConnected] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
+  const [playback, setPlayback] = useState<PlaybackChangedEvent | null>(null);
 
   useEffect(() => {
     if (playerId === null) {
@@ -68,6 +70,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     socket.on('disconnect', handleDisconnect);
     socket.on('connect_error', handleConnectError);
     socket.on('game-started', handleGameStarted);
+    socket.on('playback-changed', setPlayback);
     socket.connect();
 
     return () => {
@@ -77,14 +80,16 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       socket.off('disconnect', handleDisconnect);
       socket.off('connect_error', handleConnectError);
       socket.off('game-started', handleGameStarted);
+      socket.off('playback-changed', setPlayback);
       setIsConnected(false);
       setIsGameStarted(false);
+      setPlayback(null);
     };
   }, [playerId, logout]);
 
   const value = useMemo(
-    () => ({ socket, isConnected, isGameStarted }),
-    [isConnected, isGameStarted],
+    () => ({ socket, isConnected, isGameStarted, playback }),
+    [isConnected, isGameStarted, playback],
   );
 
   return <SocketContext value={value}>{children}</SocketContext>;

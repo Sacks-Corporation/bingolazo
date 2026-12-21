@@ -12,6 +12,8 @@ type BingoButtonPageProps =
       name: string;
       roomCode: string;
       cardNumber: number;
+      /** `undefined` mientras no se sabe. */
+      songNumber?: number;
       isCalled: boolean;
       isPending: boolean;
       error: BingoCallError | null;
@@ -34,7 +36,11 @@ export function BingoButtonPage(props: BingoButtonPageProps) {
 
         {props.status === 'ready' && (
           <>
-            <PlayerHeader name={props.name} roomCode={props.roomCode} />
+            <PlayerHeader
+              name={props.name}
+              roomCode={props.roomCode}
+              songNumber={props.songNumber}
+            />
             {props.isCalled ? (
               <BingoSent
                 cardNumber={props.cardNumber}
