@@ -118,6 +118,17 @@ export class BingoController {
     return this.bingo.verifyBingo(request.user._id.toString(), id, playerId);
   }
 
+  @Post(':id/winners')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  saveWinner(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() { playerId }: VerifyBingoDto,
+  ): Promise<void> {
+    return this.bingo.saveWinner(request.user._id.toString(), id, playerId);
+  }
+
   // Las canciones del cartón del jugador, en el orden en que se muestran.
   @Get('app/songs')
   @UseGuards(PlayerGuard)

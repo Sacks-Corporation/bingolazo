@@ -18,6 +18,7 @@ describe('BingoController', () => {
     getGameSongs: vi.fn(),
     savePlayback: vi.fn(),
     verifyBingo: vi.fn(),
+    saveWinner: vi.fn(),
   };
   const gateway = {
     notifyGameStarted: vi.fn(),
@@ -211,6 +212,31 @@ describe('BingoController', () => {
 
     await expect(
       controller.verifyBingo(authenticated(new Types.ObjectId()), 'room-1', {
+        playerId: 'player-1',
+      }),
+    ).rejects.toBe(error);
+  });
+
+  it('guarda un ganador en una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+
+    await controller.saveWinner(authenticated(id), 'room-1', {
+      playerId: 'player-1',
+    });
+
+    expect(bingo.saveWinner).toHaveBeenCalledWith(
+      id.toString(),
+      'room-1',
+      'player-1',
+    );
+  });
+
+  it('propaga el error si no se pudo guardar el ganador', async () => {
+    const error = new Error('409');
+    bingo.saveWinner.mockRejectedValue(error);
+
+    await expect(
+      controller.saveWinner(authenticated(new Types.ObjectId()), 'room-1', {
         playerId: 'player-1',
       }),
     ).rejects.toBe(error);

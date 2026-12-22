@@ -9,7 +9,8 @@ import type {
 } from '../types/bingo';
 import { api } from './client';
 
-// Los avances se mandan de a uno: un pedido colgado frenaría a los siguientes.
+// Los avances se mandan de a uno: un pedido colgado frenaría a los siguientes,
+// o dejaría trabado el botón para seguir jugando.
 const SAVE_TIMEOUT_MS = 10_000;
 
 export async function createRoom(setup: GameSetup): Promise<Room> {
@@ -56,6 +57,14 @@ export async function verifyBingo(
   );
 
   return data;
+}
+
+export async function saveWinner(id: string, playerId: string): Promise<void> {
+  await api.post(
+    `/bingo/${encodeURIComponent(id)}/winners`,
+    { playerId },
+    { timeout: SAVE_TIMEOUT_MS },
+  );
 }
 
 export async function savePlayback(

@@ -1,19 +1,40 @@
 interface VerifyResultProps {
-  isValid: boolean;
+  /** `review`: el anfitrión todavía tiene que decidir si es válido. */
+  outcome: 'valid' | 'invalid' | 'review';
   /** Número de la canción en la que se detuvo la partida. */
   song: number;
-  title: string;
+  heading: string;
+  title?: string;
   detail: string;
-  /** Si está, se muestra el botón para volver al juego. */
-  onBack?: () => void;
+  actions: {
+    label: string;
+    isPrimary: boolean;
+    isDisabled?: boolean;
+    onClick: () => void;
+  }[];
+  /** Por qué hay un botón deshabilitado. */
+  note?: string;
+  error?: string | null;
 }
 
+const HEADING = {
+  valid: 'text-[clamp(4rem,9.7vw,8.75rem)] text-gold',
+  invalid: 'text-[clamp(3rem,6.7vw,6rem)]',
+  review: 'text-[clamp(3rem,5vw,4.5rem)]',
+} as const;
+
+const BUTTON =
+  'h-17 cursor-pointer rounded-full px-9 text-[19px] transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50';
+
 export function VerifyResult({
-  isValid,
+  outcome,
   song,
+  heading,
   title,
   detail,
-  onBack,
+  actions,
+  note,
+  error,
 }: VerifyResultProps) {
   return (
     <section
@@ -34,50 +55,73 @@ export function VerifyResult({
       </span>
 
       <h1
-        className={`font-display leading-[0.95] font-extrabold tracking-[-2px] ${
-          isValid
-            ? 'text-[clamp(4rem,9.7vw,8.75rem)] text-gold'
-            : 'text-[clamp(3rem,6.7vw,6rem)]'
-        }`}
+        className={`max-w-full font-display leading-[0.95] font-extrabold tracking-[-2px] wrap-anywhere ${HEADING[outcome]}`}
       >
-        {isValid ? '¡BINGO!' : 'Todavía no'}
+        {heading}
       </h1>
 
-      <p className="font-display text-[clamp(1.75rem,3vw,2.75rem)] leading-[1.15] font-bold wrap-anywhere">
-        {title}
-      </p>
+      {title && (
+        <p className="font-display text-[clamp(1.75rem,3vw,2.75rem)] leading-[1.15] font-bold wrap-anywhere">
+          {title}
+        </p>
+      )}
 
       <div className="flex items-center gap-3 text-xl text-mist">
-        <span
-          className={`flex size-8 flex-none items-center justify-center rounded-full text-stage ${
-            isValid ? 'bg-success' : 'bg-danger-soft'
-          }`}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        {outcome !== 'review' && (
+          <span
+            className={`flex size-8 flex-none items-center justify-center rounded-full text-stage ${
+              outcome === 'valid' ? 'bg-success' : 'bg-danger-soft'
+            }`}
           >
-            <path d={isValid ? 'M5 12l5 5 9-10' : 'M6 6l12 12M18 6L6 18'} />
-          </svg>
-        </span>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d={
+                  outcome === 'valid'
+                    ? 'M5 12l5 5 9-10'
+                    : 'M6 6l12 12M18 6L6 18'
+                }
+              />
+            </svg>
+          </span>
+        )}
         <span className="min-w-0 wrap-anywhere">{detail}</span>
       </div>
 
-      {onBack && (
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-6 h-17 cursor-pointer rounded-full bg-danger-light px-9 text-[19px] font-bold text-white transition-colors hover:bg-danger focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold lg:short:mt-2"
-        >
-          Volver al juego
-        </button>
+      <div className="mt-6 flex flex-wrap gap-4 lg:short:mt-2">
+        {actions.map(({ label, isPrimary, isDisabled, onClick }) => (
+          <button
+            // Al cambiar el resultado son otros botones: no heredan el foco.
+            key={`${outcome}-${isPrimary}`}
+            type="button"
+            onClick={onClick}
+            disabled={isDisabled}
+            className={`${BUTTON} ${
+              isPrimary
+                ? 'bg-danger-light font-bold text-white enabled:hover:bg-danger'
+                : 'border-2 border-felt-border font-semibold enabled:hover:bg-felt-deep'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {note && <p className="text-base text-mist-dark">{note}</p>}
+
+      {error && (
+        <p role="alert" className="text-base font-semibold text-danger-soft">
+          {error}
+        </p>
       )}
     </section>
   );

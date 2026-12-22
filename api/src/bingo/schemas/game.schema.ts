@@ -108,6 +108,11 @@ export class Game {
 
   @Prop({ type: PlaybackSchema })
   playback?: Playback;
+
+  // Los jugadores que ya ganaron, en orden de llegada. Va en la partida y no en
+  // la sala porque se reinicia con cada una.
+  @Prop({ type: [Types.ObjectId], default: undefined })
+  winners?: Types.ObjectId[];
 }
 
 export const GameSchema = SchemaFactory.createForClass(Game);

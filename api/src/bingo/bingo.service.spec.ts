@@ -9,7 +9,7 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { YoutubeService } from '../youtube/youtube.service';
 import {
   BingoService,
@@ -768,7 +768,9 @@ describe('BingoService', () => {
       });
 
       await expect(verify()).resolves.toEqual({
+        cardType: 'digital',
         isValid: true,
+        canContinue: false,
         song: 11,
         player: { id: playerId.toString(), name: 'Tomi', cardType: 'digital' },
         card: {
@@ -799,11 +801,14 @@ describe('BingoService', () => {
       // La 9 y la 7 no salieron: por ejemplo, si sus videos fallaron.
       findRoom({ playback: playback(10, 'interval', [2, 3, 4, 5, 6, 8, 10]) });
 
-      const { isValid, card } = await verify();
+      const verification = await verify();
 
-      expect(isValid).toBe(false);
+      expect(verification).toMatchObject({ isValid: false });
+      assert(verification.cardType === 'digital');
       expect(
-        card.songs.filter(({ isPlayed }) => !isPlayed).map(({ id }) => id),
+        verification.card.songs
+          .filter(({ isPlayed }) => !isPlayed)
+          .map(({ id }) => id),
       ).toEqual(['video-9', 'video-7']);
     });
 
@@ -854,13 +859,167 @@ describe('BingoService', () => {
       await expect(verify()).rejects.toBeInstanceOf(ConflictException);
     });
 
-    it('responde 422 si juega con cartón físico', async () => {
-      findRoom({}, [{ _id: playerId, name: 'Rosa', cardType: 'physical' }]);
+    it('con cartón físico devuelve las que sonaron, sin necesitar cartón', async () => {
+      findRoom({ cards: [], playback: playback(4, 'playing', [7, 0]) }, [
+        { _id: playerId, name: 'Rosa', cardType: 'physical' },
+      ]);
 
-      await expect(verify()).rejects.toBeInstanceOf(
-        UnprocessableEntityException,
+      await expect(verify()).resolves.toEqual({
+        cardType: 'physical',
+        song: 5,
+        player: { id: playerId.toString(), name: 'Rosa', cardType: 'physical' },
+        canContinue: false,
+        songs: [0, 4, 7].map((i) => ({
+          id: `video-${i}`,
+          number: i + 1,
+          title: `Tema ${i}`,
+        })),
+      });
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('con cartón físico no incluye la actual si ya no suena ni se reveló', async () => {
+      findRoom({ playback: playback(4, 'interval', [1]) }, [
+        { _id: playerId, name: 'Rosa', cardType: 'physical' },
+      ]);
+
+      await expect(verify()).resolves.toMatchObject({
+        songs: [{ id: 'video-1', number: 2 }],
+      });
+    });
+  });
+
+  describe('canContinue y saveWinner', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const others = [new Types.ObjectId(), new Types.ObjectId()];
+    const songs = Array.from({ length: 9 }, (_, i) => ({
+      videoId: `video-${i}`,
+      title: `Tema ${i}`,
+      start: 0,
+    }));
+    const card = { playerId, songs: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
+    const complete = {
+      current: 8,
+      phase: 'interval',
+      played: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    const query = (value: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(value) }),
+    });
+    const room = ({
+      players = 3,
+      winners = undefined as Types.ObjectId[] | undefined,
+      cardType = 'digital',
+      status = 'playing',
+      playback = complete as object,
+      cards = [card],
+    } = {}) => ({
+      _id: roomId,
+      players: [playerId, ...others]
+        .slice(0, players)
+        .map((_id) => ({ _id, name: 'Tomi', cardType })),
+      game: { status, size: 3, songs, cards, playback, winners },
+    });
+    const findRoom = (options?: Parameters<typeof room>[0]) =>
+      roomModel.findOne.mockReturnValue(query(room(options)));
+    const save = (id = playerId.toString()) =>
+      service.saveWinner(hostId, roomId.toString(), id);
+
+    beforeEach(() => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+    });
+
+    it.each([
+      ['3 jugadores y ningún ganador', 3, undefined, true],
+      ['2 jugadores y ningún ganador', 2, undefined, false],
+      ['3 jugadores y otro ya ganó', 3, [others[0]], false],
+      ['3 jugadores y el que canta ya ganó', 3, [playerId], true],
+      ['2 jugadores y el que canta ya ganó', 2, [playerId], false],
+    ])('con %s', async (_name, players, winners, expected) => {
+      findRoom({ players, winners });
+
+      await expect(
+        service.verifyBingo(hostId, roomId.toString(), playerId.toString()),
+      ).resolves.toMatchObject({ canContinue: expected });
+
+      if (expected) {
+        await expect(save()).resolves.toBeUndefined();
+      } else {
+        await expect(save()).rejects.toBeInstanceOf(ConflictException);
+        expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+      }
+    });
+
+    it('guarda al ganador con una sola operación sobre la partida en juego', async () => {
+      findRoom();
+
+      await save();
+
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
+        {
+          _id: roomId,
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'playing',
+        },
+        { $addToSet: { 'game.winners': playerId } },
+        { projection: { _id: 1 }, runValidators: true },
       );
     });
+
+    it('confía en el anfitrión si el cartón es físico', async () => {
+      findRoom({ cardType: 'physical', cards: [], playback: { current: 0 } });
+
+      await expect(save()).resolves.toBeUndefined();
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['está incompleto', { playback: { current: 0, played: [] } }],
+      ['todavía no existe', { cards: [] }],
+    ])('responde 409 si el cartón digital %s', async (_name, options) => {
+      findRoom(options);
+
+      await expect(save()).rejects.toBeInstanceOf(ConflictException);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(['waiting', 'finished'])(
+      'responde 409 si la partida está en %s',
+      async (status) => {
+        findRoom({ status });
+
+        await expect(save()).rejects.toBeInstanceOf(ConflictException);
+        expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('responde 404 si la sala no existe o el jugador no está en ella', async () => {
+      roomModel.findOne.mockReturnValue(query(null));
+      await expect(save()).rejects.toBeInstanceOf(NotFoundException);
+
+      findRoom();
+      await expect(
+        save(new Types.ObjectId().toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['la sala venció', null, NotFoundException],
+      ['la partida terminó', room({ status: 'finished' }), ConflictException],
+      ['no se guardó', room(), ServiceUnavailableException],
+    ])(
+      'informa el error si al escribir %s',
+      async (_name, current, exception) => {
+        roomModel.findOne
+          .mockReturnValueOnce(query(room()))
+          .mockReturnValueOnce(query(current));
+        roomModel.findOneAndUpdate.mockReturnValue(query(null));
+
+        await expect(save()).rejects.toBeInstanceOf(exception);
+      },
+    );
   });
 
   describe('getCard', () => {
@@ -1091,11 +1250,25 @@ describe('BingoService', () => {
         cardType: 'physical',
         roomId: roomId.toString(),
         roomCode: 'NIEVE',
+        isWinner: false,
       });
       expect(roomModel.findOne).toHaveBeenCalledWith(
         { _id: roomId, 'players._id': playerId, 'game.status': 'playing' },
-        { code: 1, 'players.$': 1 },
+        { code: 1, 'players.$': 1, 'game.winners': 1 },
       );
+    });
+
+    it('marca al jugador que ya está guardado como ganador', async () => {
+      findRoom({
+        _id: roomId,
+        code: 'NIEVE',
+        players: [{ _id: playerId, name: 'Tomi', cardType: 'physical' }],
+        game: { winners: [playerId] },
+      });
+
+      await expect(
+        service.findPlayerInGame(roomId.toString(), playerId.toString()),
+      ).resolves.toMatchObject({ isWinner: true });
     });
 
     it('devuelve null si la partida no está en juego o el jugador no está', async () => {

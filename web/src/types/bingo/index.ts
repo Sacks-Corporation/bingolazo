@@ -123,15 +123,38 @@ export interface VerifiedSong {
   isPlayed: boolean;
 }
 
-/** El cartón de quien cantó bingo comparado con lo que ya sonó. */
-export interface BingoVerification {
-  isValid: boolean;
+interface VerificationBase {
   /** Número de la canción en la que está la partida, desde 1. */
   song: number;
   player: Player;
+  /** Si al ganar este jugador queda con quién seguir jugando. */
+  canContinue: boolean;
+}
+
+/** El cartón digital de quien cantó bingo comparado con lo que ya sonó. */
+export interface DigitalVerification extends VerificationBase {
+  cardType: 'digital';
+  isValid: boolean;
   /** `size` × `size` canciones, fila por fila. */
   card: { number: number; size: GameSize; songs: VerifiedSong[] };
 }
+
+/** Una canción que ya sonó. */
+export interface SoundedSong {
+  /** Id del video de YouTube. */
+  id: string;
+  /** Número de la canción en la partida, desde 1. */
+  number: number;
+  title: string;
+}
+
+/** Con cartón físico el anfitrión compara el papel con lo que ya sonó. */
+export interface PhysicalVerification extends VerificationBase {
+  cardType: 'physical';
+  songs: SoundedSong[];
+}
+
+export type BingoVerification = DigitalVerification | PhysicalVerification;
 
 /** `rejected`: la API no puede verificarlo y reintentar no lo cambia. */
 export type VerificationState =

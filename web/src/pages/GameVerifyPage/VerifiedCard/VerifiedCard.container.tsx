@@ -1,9 +1,9 @@
 import { getSongTitle } from '../../../hooks/bingo';
-import type { BingoVerification } from '../../../types/bingo';
+import type { DigitalVerification } from '../../../types/bingo';
 import { VerifiedCard } from './VerifiedCard';
 
 interface VerifiedCardContainerProps {
-  verification: BingoVerification;
+  verification: DigitalVerification;
 }
 
 export function VerifiedCardContainer({

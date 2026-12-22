@@ -42,7 +42,7 @@ export interface RoomResult {
   code: string;
   game: Omit<
     Game,
-    'playlistTitle' | 'videoCount' | 'songs' | 'cards' | 'playback'
+    'playlistTitle' | 'videoCount' | 'songs' | 'cards' | 'playback' | 'winners'
   >;
 }
 
@@ -81,17 +81,35 @@ export interface PlayerCard {
   songs: CardSong[];
 }
 
-/** El resultado de comparar el cartón de un jugador con lo que ya sonó. */
-export interface BingoVerification {
-  /** Si ya sonaron todas las canciones del cartón. */
-  isValid: boolean;
+interface VerificationBase {
   /** Número de la canción en la que está la partida, desde 1. */
   song: number;
   player: PlayerSummary;
+  /** Si al ganar este jugador queda con quién seguir jugando. */
+  canContinue: boolean;
+}
+
+/** El resultado de comparar el cartón de un jugador con lo que ya sonó. */
+export interface DigitalVerification extends VerificationBase {
+  cardType: 'digital';
+  /** Si ya sonaron todas las canciones del cartón. */
+  isValid: boolean;
   card: Omit<PlayerCard, 'songs'> & {
     songs: (CardSong & { isPlayed: boolean })[];
   };
 }
+
+/**
+ * La API no conoce los cartones físicos: devuelve lo que ya sonó para que el
+ * anfitrión lo compare con el papel.
+ */
+export interface PhysicalVerification extends VerificationBase {
+  cardType: 'physical';
+  /** `number` es el número de la canción en la partida, desde 1. */
+  songs: (CardSong & { number: number })[];
+}
+
+export type BingoVerification = DigitalVerification | PhysicalVerification;
 
 /** Lo mínimo para mostrar la sala de espera. */
 export interface RoomSummary {
@@ -112,6 +130,12 @@ export interface PlayerSummary {
 export interface PlayerSession extends PlayerSummary {
   roomId: string;
   roomCode: string;
+}
+
+/** Un jugador de una partida en juego. */
+export interface PlayerInGame extends PlayerSession {
+  /** Ya está guardado como ganador. */
+  isWinner: boolean;
 }
 
 // Las salas iniciadas antes de guardar el avance no lo tienen: arrancan de cero.
@@ -138,6 +162,47 @@ function toPlaybackEvent(
 // completar su cartón antes de que se revele y pase a `played`.
 function getSoundedSongs({ current, phase, played }: Playback): Set<number> {
   return new Set(phase === 'playing' ? [...played, current] : played);
+}
+
+// Siguen en juego los que no ganaron, contando siempre al que canta: así repetir
+// el pedido de un ganador ya guardado da lo mismo. Con 2, al ganar uno no queda
+// con quién competir.
+function canContinueAfter(
+  players: Player[],
+  winners: Types.ObjectId[],
+  playerId: Types.ObjectId,
+): boolean {
+  const inGame = players.filter(
+    ({ _id }) =>
+      _id.equals(playerId) || !winners.some((winner) => winner.equals(_id)),
+  );
+
+  return inGame.length > 2;
+}
+
+// El cartón digital del jugador comparado con lo que ya sonó.
+function checkCard(
+  { songs = [], cards = [], playback }: Game,
+  playerId: Types.ObjectId,
+) {
+  const index = cards.findIndex((card) => card.playerId.equals(playerId));
+
+  if (index < 0) {
+    throw new ConflictException('El jugador todavía no tiene un cartón.');
+  }
+
+  const sounded = getSoundedSongs(toPlayback(playback));
+  const cardSongs = cards[index].songs.map((position) => ({
+    id: songs[position].videoId,
+    title: songs[position].title,
+    isPlayed: sounded.has(position),
+  }));
+
+  return {
+    number: index + 1,
+    songs: cardSongs,
+    isComplete: cardSongs.every(({ isPlayed }) => isPlayed),
+  };
 }
 
 // Los endpoints del avance y la verificación solo sirven con la partida en juego.
@@ -378,57 +443,108 @@ export class BingoService {
   }
 
   /**
-   * Comprueba el bingo de un jugador con cartón digital: que ya hayan sonado
-   * todas las canciones de su cartón. En `app` solo se canta bingo con el
-   * cartón completo, así que las marcadas son todas las que tiene asignadas.
+   * Verifica el bingo de un jugador, sin cambiar nada. Con cartón digital
+   * comprueba que ya hayan sonado todas las canciones de su cartón (en `app`
+   * solo se canta con el cartón completo). Con cartón físico devuelve las que
+   * sonaron, para que las compare el anfitrión.
    */
   async verifyBingo(
     hostId: string,
     roomId: string,
     playerId: string,
   ): Promise<BingoVerification> {
-    const room = await this.findHostRoom(hostId, roomId);
+    const { room, player } = await this.findBingoCaller(
+      hostId,
+      roomId,
+      playerId,
+    );
+    const { size, songs = [], winners = [] } = room.game;
+    const playback = toPlayback(room.game.playback);
+    const base = {
+      song: playback.current + 1,
+      player: toPlayerSummary(player),
+      canContinue: canContinueAfter(room.players, winners, player._id),
+    };
 
-    if (!room) {
-      throw new NotFoundException(ROOM_NOT_FOUND);
+    if (player.cardType === 'physical') {
+      const sounded = getSoundedSongs(playback);
+
+      return {
+        ...base,
+        cardType: 'physical',
+        songs: songs.flatMap(({ videoId, title }, position) =>
+          sounded.has(position)
+            ? [{ id: videoId, number: position + 1, title }]
+            : [],
+        ),
+      };
     }
 
-    const { status, size, songs = [], cards = [] } = room.game;
+    const card = checkCard(room.game, player._id);
 
-    assertPlaying(status);
+    return {
+      ...base,
+      cardType: 'digital',
+      isValid: card.isComplete,
+      card: { number: card.number, size, songs: card.songs },
+    };
+  }
 
-    const player = room.players.find(({ _id }) => _id.equals(playerId));
+  /**
+   * Guarda a un jugador como ganador para seguir la partida con el resto.
+   * Repetir el pedido no cambia nada. El cartón digital se vuelve a comprobar;
+   * con el físico se confía en el anfitrión.
+   */
+  async saveWinner(
+    hostId: string,
+    roomId: string,
+    playerId: string,
+  ): Promise<void> {
+    const { room, player } = await this.findBingoCaller(
+      hostId,
+      roomId,
+      playerId,
+    );
 
-    if (!player) {
-      throw new NotFoundException('El jugador no está en la sala.');
-    }
-
-    if (player.cardType !== 'digital') {
-      throw new UnprocessableEntityException(
-        'Por ahora solo se pueden verificar cartones digitales.',
+    if (!canContinueAfter(room.players, room.game.winners ?? [], player._id)) {
+      throw new ConflictException(
+        'No quedan jugadores suficientes para seguir jugando.',
       );
     }
 
-    const index = cards.findIndex((card) => card.playerId.equals(playerId));
-
-    if (index < 0) {
-      throw new ConflictException('El jugador todavía no tiene un cartón.');
+    if (
+      player.cardType === 'digital' &&
+      !checkCard(room.game, player._id).isComplete
+    ) {
+      throw new ConflictException('El cartón todavía no está completo.');
     }
 
-    const playback = toPlayback(room.game.playback);
-    const sounded = getSoundedSongs(playback);
-    const cardSongs = cards[index].songs.map((position) => ({
-      id: songs[position].videoId,
-      title: songs[position].title,
-      isPlayed: sounded.has(position),
-    }));
+    const saved = await this.roomModel
+      .findOneAndUpdate(
+        {
+          _id: room._id,
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'playing',
+        },
+        { $addToSet: { 'game.winners': player._id } },
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
 
-    return {
-      isValid: cardSongs.every(({ isPlayed }) => isPlayed),
-      song: playback.current + 1,
-      player: toPlayerSummary(player),
-      card: { number: index + 1, size, songs: cardSongs },
-    };
+    if (!saved) {
+      // La sala venció o la partida terminó entre la lectura y la escritura.
+      const current = await this.findHostRoom(hostId, roomId);
+
+      if (!current) {
+        throw new NotFoundException(ROOM_NOT_FOUND);
+      }
+
+      assertPlaying(current.game.status);
+      throw new ServiceUnavailableException(
+        'No pudimos guardar al ganador. Probá de nuevo.',
+      );
+    }
   }
 
   /** Por dónde va la partida de una sala, o `null` si no está en juego. */
@@ -547,23 +663,41 @@ export class BingoService {
   }
 
   /** Un jugador de una sala, o `null` si la sala o el jugador ya no están. */
-  findPlayer(roomId: string, playerId: string): Promise<PlayerSession | null> {
-    return this.findPlayerWhere(roomId, playerId, {});
-  }
-
-  /** Como `findPlayer`, pero solo si la partida de la sala está en juego. */
-  findPlayerInGame(
+  async findPlayer(
     roomId: string,
     playerId: string,
   ): Promise<PlayerSession | null> {
-    return this.findPlayerWhere(roomId, playerId, { 'game.status': 'playing' });
+    const found = await this.findPlayerWhere(roomId, playerId, {});
+
+    return found?.session ?? null;
+  }
+
+  /** Como `findPlayer`, pero solo si la partida de la sala está en juego. */
+  async findPlayerInGame(
+    roomId: string,
+    playerId: string,
+  ): Promise<PlayerInGame | null> {
+    const found = await this.findPlayerWhere(
+      roomId,
+      playerId,
+      { 'game.status': 'playing' },
+      { 'game.winners': 1 },
+    );
+
+    return (
+      found && {
+        ...found.session,
+        isWinner: found.winners.some((winner) => winner.equals(playerId)),
+      }
+    );
   }
 
   private async findPlayerWhere(
     roomId: string,
     playerId: string,
     filter: Record<string, unknown>,
-  ): Promise<PlayerSession | null> {
+    projection: Record<string, 1> = {},
+  ): Promise<{ session: PlayerSession; winners: Types.ObjectId[] } | null> {
     if (!isObjectIdOrHexString(roomId) || !isObjectIdOrHexString(playerId)) {
       return null;
     }
@@ -576,15 +710,42 @@ export class BingoService {
           'players._id': new Types.ObjectId(playerId),
           ...filter,
         },
-        { code: 1, 'players.$': 1 },
+        { code: 1, 'players.$': 1, ...projection },
       )
-      .lean()
+      // La proyección se arma en tiempo de ejecución: el tipo va a mano.
+      .lean<Pick<Room, 'code' | 'players'> & { game?: Pick<Game, 'winners'> }>()
       .exec();
     const player = room?.players[0];
 
     return player
-      ? { ...toPlayerSummary(player), roomId, roomCode: room.code }
+      ? {
+          session: { ...toPlayerSummary(player), roomId, roomCode: room.code },
+          winners: room.game?.winners ?? [],
+        }
       : null;
+  }
+
+  // La sala del anfitrión, con la partida en juego, y el jugador que cantó.
+  private async findBingoCaller(
+    hostId: string,
+    roomId: string,
+    playerId: string,
+  ) {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    assertPlaying(room.game.status);
+
+    const player = room.players.find(({ _id }) => _id.equals(playerId));
+
+    if (!player) {
+      throw new NotFoundException('El jugador no está en la sala.');
+    }
+
+    return { room, player };
   }
 
   // Los ids que no son válidos o de salas ajenas dan `null`, igual que las

@@ -16,6 +16,7 @@ import { UsersService } from '../users/users.service';
 import {
   BingoService,
   type PlaybackChangedEvent,
+  type PlayerInGame,
   type PlayerSession,
   type PlayerSummary,
 } from './bingo.service';
@@ -156,6 +157,9 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
    * Un jugador canta bingo: se le avisa al anfitrión. Qué se hace con el aviso
    * (pausar, verificar, terminar la partida) queda para el anfitrión. Si falla
    * la base no se responde `ok: false`: sin ack, la app reintenta.
+   *
+   * Un ganador ya guardado no vuelve a cantar: se le responde `ok: true`, para
+   * que la app siga mostrando que ganó, sin avisarle al anfitrión.
    */
   @SubscribeMessage('bingo')
   async handleBingo(
@@ -165,6 +169,10 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
     if (!player) {
       return { ok: false };
+    }
+
+    if (player.isWinner) {
+      return { ok: true };
     }
 
     const { roomId, id, name, cardType } = player;
@@ -238,7 +246,7 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
   // Solo un jugador que sigue en la sala y con la partida en juego puede
   // cantar bingo. El anfitrión no tiene `playerId` en el socket.
-  private findCaller(client: Socket): Promise<PlayerSession | null> {
+  private findCaller(client: Socket): Promise<PlayerInGame | null> {
     const { playerId, roomId } = client.data as {
       playerId?: unknown;
       roomId?: unknown;

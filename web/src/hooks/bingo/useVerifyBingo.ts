@@ -12,10 +12,7 @@ function getErrorState(error: unknown): VerificationState {
 
     // La API explica el motivo, y reintentar no lo cambia: la sala venció, el
     // jugador ya no está o la partida no está en juego.
-    if (
-      (status === 404 || status === 409 || status === 422) &&
-      typeof message === 'string'
-    ) {
+    if ((status === 404 || status === 409) && typeof message === 'string') {
       return { status: 'rejected', message };
     }
   }
@@ -24,8 +21,9 @@ function getErrorState(error: unknown): VerificationState {
 }
 
 /**
- * Le pide a la API que compare el cartón digital del jugador con las canciones
- * que ya sonaron. `playerId` en `null` no pide nada.
+ * Le pide a la API que verifique el bingo de un jugador: con cartón digital lo
+ * compara con las canciones que ya sonaron y con cartón físico devuelve esas
+ * canciones. `playerId` en `null` no pide nada.
  */
 export function useVerifyBingo(roomId: string, playerId: string | null) {
   const [attempt, setAttempt] = useState(0);

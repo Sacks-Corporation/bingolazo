@@ -10,5 +10,6 @@ export { useGameSetup } from './useGameSetup';
 export { usePlayers } from './usePlayers';
 export { useRoom } from './useRoom';
 export { useSavePlayback } from './useSavePlayback';
+export { useSaveWinner } from './useSaveWinner';
 export { useStartGame } from './useStartGame';
 export { useVerifyBingo } from './useVerifyBingo';

@@ -364,6 +364,17 @@ describe('BingoGateway', () => {
       expect(emit).toHaveBeenCalledWith(event, payload);
     });
 
+    it(`con un ganador ya guardado ${
+      event === 'bingo-called' ? 'no avisa' : 'avisa igual'
+    }`, async () => {
+      bingo.findPlayerInGame.mockResolvedValue({ ...player, isWinner: true });
+
+      await expect(
+        handle(socket({ playerId: 'player-1', roomId: 'room-1' })),
+      ).resolves.toEqual({ ok: true });
+      expect(emit).toHaveBeenCalledTimes(event === 'bingo-called' ? 0 : 1);
+    });
+
     it('responde ok: false si la partida no está en juego o el jugador ya no está', async () => {
       bingo.findPlayerInGame.mockResolvedValue(null);
 

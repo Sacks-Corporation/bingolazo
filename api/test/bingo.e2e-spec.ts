@@ -539,7 +539,9 @@ describe('Bingo (e2e)', () => {
       const response = await verify().expect(200);
 
       expect(response.body).toEqual({
+        cardType: 'digital',
         isValid: true,
+        canContinue: false,
         song: 2,
         player: { id: playerId.toString(), name: 'Tomi', cardType: 'digital' },
         card: {
@@ -607,10 +609,130 @@ describe('Bingo (e2e)', () => {
       await verify().expect(409);
     });
 
-    it('responde 422 si el jugador tiene cartón físico', async () => {
-      findRoom({}, 'physical');
+    it('responde 200 con las canciones que sonaron si el cartón es físico', async () => {
+      findRoom({ played: [0] }, 'physical');
 
-      await verify().expect(422);
+      const response = await verify().expect(200);
+
+      expect(response.body).toEqual({
+        cardType: 'physical',
+        song: 2,
+        player: { id: playerId.toString(), name: 'Tomi', cardType: 'physical' },
+        canContinue: false,
+        songs: [{ id: 'v1', number: 1, title: 'Tema 1' }],
+      });
+    });
+  });
+
+  describe('POST /bingo/:id/winners', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const rivals = [new Types.ObjectId(), new Types.ObjectId()];
+    const query = (room: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(room) }),
+    });
+    const findRoom = ({
+      players = 3,
+      winners = [] as Types.ObjectId[],
+      cardType = 'digital',
+      status = 'playing',
+      played = [0, 1],
+    } = {}) =>
+      roomModel.findOne.mockReturnValue(
+        query({
+          _id: roomId,
+          hostId: user._id,
+          players: [playerId, ...rivals]
+            .slice(0, players)
+            .map((_id) => ({ _id, name: 'Tomi', cardType })),
+          game: {
+            ...body,
+            status,
+            winners,
+            songs: [
+              { videoId: 'v1', title: 'Tema 1', start: 40 },
+              { videoId: 'v2', title: 'Tema 2', start: 55 },
+            ],
+            cards: [{ playerId, songs: [1, 0] }],
+            playback: {
+              current: 1,
+              phase: 'interval',
+              isPaused: true,
+              played,
+            },
+          },
+        }),
+      );
+    const save = (
+      payload: object = { playerId: playerId.toString() },
+      id = roomId.toString(),
+    ) =>
+      request(app.getHttpServer())
+        .post(`/bingo/${id}/winners`)
+        .set('Authorization', authorization)
+        .send(payload);
+
+    beforeEach(() => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+    });
+
+    it.each([
+      ['con 3 jugadores', {}],
+      ['si ya estaba guardado', { winners: [playerId] }],
+      ['con cartón físico', { cardType: 'physical', played: [] }],
+    ])('responde 204 sin cuerpo %s', async (_name, options) => {
+      findRoom(options);
+
+      const response = await save().expect(204);
+
+      expect(response.body).toEqual({});
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $addToSet: { 'game.winners': playerId },
+      });
+    });
+
+    it.each([
+      ['quedan 2 jugadores', { players: 2 }],
+      ['de 3 jugadores ya ganó otro', { winners: [rivals[0]] }],
+      ['el cartón digital está incompleto', { played: [0] }],
+      ['la partida no empezó', { status: 'waiting' }],
+      ['la partida ya terminó', { status: 'finished' }],
+    ])('responde 409 si %s', async (_name, options) => {
+      findRoom(options);
+
+      await save().expect(409);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responde 401 sin sesión', async () => {
+      await request(app.getHttpServer())
+        .post(`/bingo/${roomId.toString()}/winners`)
+        .send({ playerId: playerId.toString() })
+        .expect(401);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['sin playerId', {}],
+      ['con un playerId inválido', { playerId: 'no-es-un-id' }],
+      [
+        'con una propiedad extra',
+        { playerId: playerId.toString(), isValid: true },
+      ],
+    ])('responde 400 %s', async (_name, payload) => {
+      await save(payload).expect(400);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si la sala o el jugador no existen', async () => {
+      await save(undefined, 'no-es-un-id').expect(404);
+
+      findRoom();
+      await save({ playerId: new Types.ObjectId().toString() }).expect(404);
+
+      roomModel.findOne.mockReturnValue(query(null));
+      await save().expect(404);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 
@@ -749,6 +871,7 @@ describe('Bingo (e2e)', () => {
     // El jugador está en la sala A solo cuando el test lo dice.
     let playerInRoomA = false;
     let statusOfA = 'waiting';
+    let winnersOfA: Types.ObjectId[] = [];
     const songsOfA = [{ videoId: 'v1' }, { videoId: 'v2' }];
     const playerOfA = new Types.ObjectId();
     const join = (socket: Socket, roomId: unknown) =>
@@ -765,6 +888,7 @@ describe('Bingo (e2e)', () => {
       }));
       playerInRoomA = false;
       statusOfA = 'waiting';
+      winnersOfA = [];
       // Las salas A y B son del anfitrión; la ajena es de otra persona.
       roomModel.findOne.mockImplementation(
         (
@@ -795,6 +919,7 @@ describe('Bingo (e2e)', () => {
                     players: [
                       { _id: playerOfA, name: 'Rosa', cardType: 'physical' },
                     ],
+                    game: { winners: winnersOfA },
                   }
                 : null;
           } else if (projection && 'game.status' in projection) {
@@ -1057,6 +1182,20 @@ describe('Bingo (e2e)', () => {
             cardType: 'physical',
           },
         });
+      });
+
+      it('responde ok: true sin avisar si el jugador ya ganó', async () => {
+        winnersOfA = [playerOfA];
+        const host = await hostSocket();
+        await join(host, roomA.toString());
+        const onCalled = vi.fn();
+        host.on('bingo-called', onCalled);
+        const player = await playerSocket(roomA);
+
+        await expect(call(player, 'bingo')).resolves.toEqual({ ok: true });
+        // Cuando vuelve este ack, un aviso ya habría llegado.
+        await join(host, roomA.toString());
+        expect(onCalled).not.toHaveBeenCalled();
       });
 
       it('avisa al anfitrión cuando el jugador cancela su bingo', async () => {
