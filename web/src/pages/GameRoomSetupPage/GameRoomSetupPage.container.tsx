@@ -1,11 +1,17 @@
-import { useNavigate, useParams } from 'react-router';
-import { appUrl, usePlayers, useRoom, useStartGame } from '../../hooks/bingo';
+import { useNavigate } from 'react-router';
+import {
+  appUrl,
+  usePlayers,
+  useRoom,
+  useRoomId,
+  useStartGame,
+} from '../../hooks/bingo';
 import { gamePath } from '../../router/paths';
 import { GameRoomSetupPage } from './GameRoomSetupPage';
 import { RoomMessage } from './RoomMessage';
 
 export function GameRoomSetupPageContainer() {
-  const { id = '' } = useParams();
+  const id = useRoomId();
   const { state, reload } = useRoom(id);
   const { players, isLoading: isLoadingPlayers } = usePlayers(id);
   const { isStarting, error, startGame } = useStartGame(id);

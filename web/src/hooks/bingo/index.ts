@@ -10,6 +10,7 @@ export { usePendingBingos } from './usePendingBingos';
 export { usePlayers } from './usePlayers';
 export { useResolveBingo } from './useResolveBingo';
 export { useRoom } from './useRoom';
+export { useRoomId } from './useRoomId';
 export { useSavePlayback } from './useSavePlayback';
 export { useStartGame } from './useStartGame';
 export { useVerifyBingo } from './useVerifyBingo';

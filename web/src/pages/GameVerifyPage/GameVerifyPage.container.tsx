@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import {
   usePendingBingos,
   useResolveBingo,
+  useRoomId,
   useVerifyBingo,
 } from '../../hooks/bingo';
 import { gamePath, PATHS, type GameState } from '../../router/paths';
@@ -13,7 +14,7 @@ import { GameVerifyPage } from './GameVerifyPage';
 const LOCK_MS = 700;
 
 export function GameVerifyPageContainer() {
-  const { id = '' } = useParams();
+  const id = useRoomId();
   const navigate = useNavigate();
   const { state: pendingState, refresh } = usePendingBingos(id);
   // El bingo que se está verificando. No cambia solo: los que llegan esperan a
