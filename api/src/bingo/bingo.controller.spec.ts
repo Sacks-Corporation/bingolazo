@@ -19,6 +19,8 @@ describe('BingoController', () => {
     savePlayback: vi.fn(),
     verifyBingo: vi.fn(),
     saveWinner: vi.fn(),
+    getPendingBingos: vi.fn(),
+    dismissBingo: vi.fn(),
   };
   const gateway = {
     notifyGameStarted: vi.fn(),
@@ -239,6 +241,45 @@ describe('BingoController', () => {
       controller.saveWinner(authenticated(new Types.ObjectId()), 'room-1', {
         playerId: 'player-1',
       }),
+    ).rejects.toBe(error);
+  });
+
+  it('devuelve los bingos pendientes de una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    const pending = { players: [], winner: null, canResume: true };
+    bingo.getPendingBingos.mockResolvedValue(pending);
+
+    await expect(
+      controller.getPendingBingos(authenticated(id), 'room-1'),
+    ).resolves.toBe(pending);
+    expect(bingo.getPendingBingos).toHaveBeenCalledWith(
+      id.toString(),
+      'room-1',
+    );
+  });
+
+  it('descarta un bingo en una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+
+    await controller.dismissBingo(authenticated(id), 'room-1', 'player-1');
+
+    expect(bingo.dismissBingo).toHaveBeenCalledWith(
+      id.toString(),
+      'room-1',
+      'player-1',
+    );
+  });
+
+  it('propaga el error si no se pudo descartar un bingo', async () => {
+    const error = new Error('404');
+    bingo.dismissBingo.mockRejectedValue(error);
+
+    await expect(
+      controller.dismissBingo(
+        authenticated(new Types.ObjectId()),
+        'room-1',
+        'player-1',
+      ),
     ).rejects.toBe(error);
   });
 

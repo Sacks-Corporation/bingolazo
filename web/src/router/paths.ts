@@ -1,5 +1,4 @@
 import { generatePath } from 'react-router';
-import type { Player } from '../types/bingo';
 
 export const PATHS = {
   home: '/',
@@ -24,11 +23,6 @@ export function gamePath(id: string): string {
 export interface GameState {
   /** La partida quedó en pausa por el bingo: tiene que seguir sola. */
   shouldResume: boolean;
-}
-
-/** Lo que recibe la verificación al navegar: quién cantó bingo. */
-export interface GameVerifyState {
-  player: Player;
 }
 
 /** Ruta de la verificación del bingo de la sala con ese `id`. */

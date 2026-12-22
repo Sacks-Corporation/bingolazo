@@ -1,9 +1,8 @@
-import { VerifyMessage } from './VerifyMessage';
+import { VerifyMessage, type VerifyMessageAction } from './VerifyMessage';
 
 interface VerifyMessageContainerProps {
   text: string;
-  onRetry?: () => void;
-  onBack?: () => void;
+  actions: VerifyMessageAction[];
 }
 
 export function VerifyMessageContainer(props: VerifyMessageContainerProps) {

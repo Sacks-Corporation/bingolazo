@@ -63,6 +63,28 @@ export interface BingoCalledEvent {
   player: Player;
 }
 
+/** Lo que avisa la API cuando un jugador cancela su bingo. */
+export interface BingoCancelledEvent {
+  roomId: string;
+  playerId: string;
+}
+
+/** Los bingos que falta resolver, tal como los guarda la API. */
+export interface PendingBingos {
+  /** En orden de llegada. */
+  players: Player[];
+  /** El primero con un cartón válido desde que se detuvo la música. */
+  winner: Player | null;
+  /** Si quedan jugadores para seguir la partida. */
+  canResume: boolean;
+}
+
+/** `rejected`: la API no puede informarlos y reintentar no lo cambia. */
+export type PendingBingosState =
+  | { status: 'loading' | 'error' }
+  | { status: 'rejected'; message: string }
+  | { status: 'ready'; pending: PendingBingos };
+
 export interface JoinRoomResponse {
   ok: boolean;
 }
@@ -70,6 +92,7 @@ export interface JoinRoomResponse {
 export interface ServerToClientEvents {
   'player-joined': (event: PlayerJoinedEvent) => void;
   'bingo-called': (event: BingoCalledEvent) => void;
+  'bingo-cancelled': (event: BingoCancelledEvent) => void;
 }
 
 export interface ClientToServerEvents {

@@ -113,6 +113,16 @@ export class Game {
   // la sala porque se reinicia con cada una.
   @Prop({ type: [Types.ObjectId], default: undefined })
   winners?: Types.ObjectId[];
+
+  // Los jugadores que cantaron bingo y el anfitrión todavía no resolvió, en
+  // orden de llegada.
+  @Prop({ type: [Types.ObjectId], default: undefined })
+  calls?: Types.ObjectId[];
+
+  // El primero con un cartón válido desde que se detuvo la música: si otros
+  // también completaron, se destaca a este. Se borra al reanudar.
+  @Prop({ type: Types.ObjectId })
+  roundWinner?: Types.ObjectId;
 }
 
 export const GameSchema = SchemaFactory.createForClass(Game);

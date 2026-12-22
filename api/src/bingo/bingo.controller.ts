@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -20,6 +21,7 @@ import {
   BingoService,
   type BingoVerification,
   type GameSongs,
+  type PendingBingos,
   type PlayerCard,
   type PlayerSummary,
   type RoomResult,
@@ -127,6 +129,27 @@ export class BingoController {
     @Body() { playerId }: VerifyBingoDto,
   ): Promise<void> {
     return this.bingo.saveWinner(request.user._id.toString(), id, playerId);
+  }
+
+  // Los bingos que falta resolver, en orden de llegada.
+  @Get(':id/calls')
+  @UseGuards(JwtAuthGuard)
+  getPendingBingos(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<PendingBingos> {
+    return this.bingo.getPendingBingos(request.user._id.toString(), id);
+  }
+
+  @Delete(':id/calls/:playerId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  dismissBingo(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Param('playerId') playerId: string,
+  ): Promise<void> {
+    return this.bingo.dismissBingo(request.user._id.toString(), id, playerId);
   }
 
   // Las canciones del cartón del jugador, en el orden en que se muestran.

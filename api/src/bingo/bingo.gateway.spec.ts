@@ -27,6 +27,8 @@ describe('BingoGateway', () => {
     findPlayer: vi.fn(),
     findPlayerInGame: vi.fn(),
     getPlaybackEvent: vi.fn(),
+    addCall: vi.fn(),
+    cancelCall: vi.fn(),
   };
   const jwt = { verifyAsync: vi.fn() };
   const users = { findById: vi.fn() };
@@ -324,6 +326,7 @@ describe('BingoGateway', () => {
       message: 'bingo',
       handle: (socket: Socket) => gateway.handleBingo(socket),
       event: 'bingo-called',
+      write: bingo.addCall,
       payload: {
         roomId: 'room-1',
         player: { id: 'player-1', name: 'Tomi', cardType: 'physical' },
@@ -333,9 +336,10 @@ describe('BingoGateway', () => {
       message: 'cancel-bingo',
       handle: (socket: Socket) => gateway.handleCancelBingo(socket),
       event: 'bingo-cancelled',
+      write: bingo.cancelCall,
       payload: { roomId: 'room-1', playerId: 'player-1' },
     },
-  ])('$message', ({ handle, event, payload }) => {
+  ])('$message', ({ handle, event, write, payload }) => {
     const player = {
       id: 'player-1',
       name: 'Tomi',
@@ -351,6 +355,7 @@ describe('BingoGateway', () => {
       emit = vi.fn();
       to = vi.fn().mockReturnValue({ emit });
       gateway.server = { to } as unknown as Server;
+      bingo.addCall.mockResolvedValue(true);
     });
 
     it(`avisa al grupo del anfitrión con ${event}`, async () => {
@@ -362,6 +367,27 @@ describe('BingoGateway', () => {
       expect(bingo.findPlayerInGame).toHaveBeenCalledWith('room-1', 'player-1');
       expect(to).toHaveBeenCalledWith('room-1');
       expect(emit).toHaveBeenCalledWith(event, payload);
+    });
+
+    it('guarda el cambio antes de avisar', async () => {
+      bingo.findPlayerInGame.mockResolvedValue(player);
+
+      await handle(socket({ playerId: 'player-1', roomId: 'room-1' }));
+
+      expect(write).toHaveBeenCalledExactlyOnceWith('room-1', 'player-1');
+      expect(write.mock.invocationCallOrder[0]).toBeLessThan(
+        emit.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('no avisa ni responde si falla al guardar', async () => {
+      bingo.findPlayerInGame.mockResolvedValue(player);
+      write.mockRejectedValue(new Error('mongo caído'));
+
+      await expect(
+        handle(socket({ playerId: 'player-1', roomId: 'room-1' })),
+      ).rejects.toThrow('mongo caído');
+      expect(emit).not.toHaveBeenCalled();
     });
 
     it(`con un ganador ya guardado ${
@@ -400,6 +426,23 @@ describe('BingoGateway', () => {
       ).rejects.toThrow('mongo caído');
       expect(emit).not.toHaveBeenCalled();
     });
+  });
+
+  it('responde ok: false sin avisar si el bingo no quedó pendiente', async () => {
+    const to = vi.fn();
+    gateway.server = { to } as unknown as Server;
+    bingo.findPlayerInGame.mockResolvedValue({
+      id: 'player-1',
+      roomId: 'room-1',
+    });
+    bingo.addCall.mockResolvedValue(false);
+
+    await expect(
+      gateway.handleBingo({
+        data: { playerId: 'player-1', roomId: 'room-1' },
+      } as unknown as Socket),
+    ).resolves.toEqual({ ok: false });
+    expect(to).not.toHaveBeenCalled();
   });
 
   describe('notifyGameStarted', () => {

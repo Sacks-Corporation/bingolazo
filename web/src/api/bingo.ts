@@ -2,6 +2,7 @@ import type {
   BingoVerification,
   GameSetup,
   GameSongs,
+  PendingBingos,
   Playback,
   Player,
   Room,
@@ -63,6 +64,25 @@ export async function saveWinner(id: string, playerId: string): Promise<void> {
   await api.post(
     `/bingo/${encodeURIComponent(id)}/winners`,
     { playerId },
+    { timeout: SAVE_TIMEOUT_MS },
+  );
+}
+
+export async function getPendingBingos(id: string): Promise<PendingBingos> {
+  const { data } = await api.get<PendingBingos>(
+    `/bingo/${encodeURIComponent(id)}/calls`,
+    { timeout: SAVE_TIMEOUT_MS },
+  );
+
+  return data;
+}
+
+export async function dismissBingo(
+  id: string,
+  playerId: string,
+): Promise<void> {
+  await api.delete(
+    `/bingo/${encodeURIComponent(id)}/calls/${encodeURIComponent(playerId)}`,
     { timeout: SAVE_TIMEOUT_MS },
   );
 }

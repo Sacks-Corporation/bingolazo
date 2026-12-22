@@ -2,25 +2,34 @@ import { getSongTitle } from '../../../hooks/bingo';
 import type {
   BingoVerification,
   DigitalVerification,
+  Player,
 } from '../../../types/bingo';
 import { VerifyResult } from './VerifyResult';
 
 /** Con más canciones que estas se dice cuántas faltan, sin nombrarlas. */
 const MAX_NAMED_SONGS = 3;
 
+const NO_PLAYERS_LEFT = 'No quedan jugadores suficientes para seguir jugando.';
+
 const listFormat = new Intl.ListFormat('es');
 
 interface VerifyResultContainerProps {
   verification: BingoVerification;
+  /** Quien completó antes que este jugador, si hay. */
+  winner: Player | null;
+  /** Los que también cantaron y esperan su turno. */
+  others: Player[];
+  /** Si la partida puede seguir cuando se descarta este bingo. */
+  canResume: boolean;
   /** El anfitrión dio por válido un cartón físico. */
   isAccepted: boolean;
-  /** Recién se dio por válido: los botones todavía no responden. */
+  /** Los botones recién cambiaron: todavía no responden. */
   isLocked: boolean;
-  isSaving: boolean;
-  saveError: string | null;
+  isResolving: boolean;
+  error: string | null;
   onAccept: () => void;
-  onBack: () => void;
-  onContinue: () => void;
+  onDismiss: () => void;
+  onSave: () => void;
   onNewGame: () => void;
 }
 
@@ -41,16 +50,27 @@ function getMissingText({ player, card }: DigitalVerification) {
 
 export function VerifyResultContainer({
   verification,
+  winner,
+  others,
+  canResume,
   isAccepted,
   isLocked,
-  isSaving,
-  saveError,
+  isResolving,
+  error,
   onAccept,
-  onBack,
-  onContinue,
+  onDismiss,
+  onSave,
   onNewGame,
 }: VerifyResultContainerProps) {
   const { song, player, canContinue } = verification;
+  const isDisabled = isLocked || isResolving;
+  const next = others.at(0);
+  const nextLabel = next && `Verificar a ${next.name}`;
+  const othersNote =
+    others.length > 0
+      ? `También ${others.length === 1 ? 'cantó' : 'cantaron'} bingo: ${listFormat.format(others.map(({ name }) => name))}.`
+      : undefined;
+  const newGame = { label: 'Nueva partida', isDisabled, onClick: onNewGame };
 
   if (verification.cardType === 'physical' && !isAccepted) {
     return (
@@ -60,9 +80,22 @@ export function VerifyResultContainer({
         heading={`${player.name} cantó bingo`}
         detail="Compará su cartón con las canciones de la lista."
         actions={[
-          { label: 'Dar por válido', isPrimary: true, onClick: onAccept },
-          { label: 'Volver al juego', isPrimary: false, onClick: onBack },
+          {
+            label: 'Dar por válido',
+            isPrimary: true,
+            isDisabled,
+            onClick: onAccept,
+          },
+          {
+            // Con otros pendientes, o sin con quién seguir, no se vuelve.
+            label: next || !canResume ? 'No es válido' : 'Volver al juego',
+            isPrimary: false,
+            isDisabled,
+            onClick: onDismiss,
+          },
         ]}
+        note={othersNote}
+        error={error}
       />
     );
   }
@@ -75,8 +108,17 @@ export function VerifyResultContainer({
         heading="Todavía no"
         {...getMissingText(verification)}
         actions={[
-          { label: 'Volver al juego', isPrimary: true, onClick: onBack },
+          next || canResume
+            ? {
+                label: nextLabel ?? 'Volver al juego',
+                isPrimary: true,
+                isDisabled,
+                onClick: onDismiss,
+              }
+            : { ...newGame, isPrimary: true },
         ]}
+        note={othersNote ?? (canResume ? undefined : NO_PLAYERS_LEFT)}
+        error={error}
       />
     );
   }
@@ -85,8 +127,9 @@ export function VerifyResultContainer({
     <VerifyResult
       outcome="valid"
       song={song}
-      heading="¡BINGO!"
-      title={`${player.name} completó su cartón`}
+      heading={winner ? `¡Ganó ${winner.name}!` : '¡BINGO!'}
+      isLongHeading={winner !== null}
+      title={`${player.name} ${winner ? 'también ' : ''}completó su cartón`}
       detail={
         verification.cardType === 'digital'
           ? `Verificado: las ${verification.card.songs.length} canciones del cartón ya sonaron`
@@ -94,25 +137,17 @@ export function VerifyResultContainer({
       }
       actions={[
         {
-          label: isSaving ? 'Guardando…' : 'Seguir jugando',
-          isPrimary: false,
-          isDisabled: !canContinue || isSaving || isLocked,
-          onClick: onContinue,
+          label: isResolving ? 'Guardando…' : (nextLabel ?? 'Seguir jugando'),
+          // Si hay otro bingo, verificarlo va antes que empezar otra partida.
+          isPrimary: next !== undefined,
+          isDisabled: isDisabled || (!next && !canContinue),
+          onClick: onSave,
         },
         // Mientras se guarda no se sale: al terminar se vuelve al juego.
-        {
-          label: 'Nueva partida',
-          isPrimary: true,
-          isDisabled: isSaving || isLocked,
-          onClick: onNewGame,
-        },
+        { ...newGame, isPrimary: next === undefined },
       ]}
-      note={
-        canContinue
-          ? undefined
-          : 'No quedan jugadores suficientes para seguir jugando.'
-      }
-      error={saveError}
+      note={othersNote ?? (canContinue ? undefined : NO_PLAYERS_LEFT)}
+      error={error}
     />
   );
 }

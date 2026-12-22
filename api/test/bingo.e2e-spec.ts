@@ -422,8 +422,10 @@ describe('Bingo (e2e)', () => {
       const response = await putPlayback(playback).expect(204);
 
       expect(response.body).toEqual({});
+      // Con la música sonando ya no hay un ganador de la ronda.
       expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
         $set: { 'game.playback': playback },
+        $unset: { 'game.roundWinner': 1 },
       });
     });
 
@@ -432,6 +434,7 @@ describe('Bingo (e2e)', () => {
 
       expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
         $set: { 'game.playback': { ...playback, elapsed: 0 } },
+        $unset: { 'game.roundWinner': 1 },
       });
     });
 
@@ -688,6 +691,8 @@ describe('Bingo (e2e)', () => {
       expect(response.body).toEqual({});
       expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
         $addToSet: { 'game.winners': playerId },
+        $pull: { 'game.calls': playerId },
+        $set: { 'game.roundWinner': playerId },
       });
     });
 
@@ -732,6 +737,82 @@ describe('Bingo (e2e)', () => {
 
       roomModel.findOne.mockReturnValue(query(null));
       await save().expect(404);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('/bingo/:id/calls', () => {
+    const roomId = new Types.ObjectId();
+    const [ana, beto] = [new Types.ObjectId(), new Types.ObjectId()];
+    const query = (room: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(room) }),
+    });
+    const room = (status = 'playing') => ({
+      _id: roomId,
+      players: [
+        { _id: ana, name: 'Ana', cardType: 'digital' },
+        { _id: beto, name: 'Beto', cardType: 'physical' },
+      ],
+      game: { status, calls: [beto], winners: [ana], roundWinner: ana },
+    });
+    const path = (id = roomId.toString()) => `/bingo/${id}/calls`;
+    const getCalls = (id?: string) =>
+      request(app.getHttpServer())
+        .get(path(id))
+        .set('Authorization', authorization);
+    const dismiss = (playerId = beto.toString(), id?: string) =>
+      request(app.getHttpServer())
+        .delete(`${path(id)}/${playerId}`)
+        .set('Authorization', authorization);
+
+    beforeEach(() => {
+      roomModel.findOne.mockReturnValue(query(room()));
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+    });
+
+    it('GET responde 200 con los pendientes y el ganador de la ronda', async () => {
+      const response = await getCalls().expect(200);
+
+      expect(response.body).toEqual({
+        players: [{ id: beto.toString(), name: 'Beto', cardType: 'physical' }],
+        winner: { id: ana.toString(), name: 'Ana', cardType: 'digital' },
+        canResume: false,
+      });
+    });
+
+    it('DELETE responde 204 y saca al jugador de los pendientes', async () => {
+      const response = await dismiss().expect(204);
+
+      expect(response.body).toEqual({});
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $pull: { 'game.calls': beto },
+      });
+    });
+
+    it.each([
+      [404, 'la sala no existe', null],
+      [409, 'la partida no empezó', room('waiting')],
+      [409, 'la partida ya terminó', room('finished')],
+    ])('responden %i si %s', async (code, _name, value) => {
+      roomModel.findOne.mockReturnValue(query(value));
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
+
+      await getCalls().expect(code);
+      await dismiss().expect(code);
+    });
+
+    it('responden 404 si un id no es válido', async () => {
+      await getCalls('no-es-un-id').expect(404);
+      await dismiss(undefined, 'no-es-un-id').expect(404);
+      await dismiss('no-es-un-id').expect(404);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('responden 401 sin sesión', async () => {
+      await request(app.getHttpServer()).get(path()).expect(401);
+      await request(app.getHttpServer())
+        .delete(`${path()}/${beto.toString()}`)
+        .expect(401);
       expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
@@ -1163,6 +1244,9 @@ describe('Bingo (e2e)', () => {
       beforeEach(() => {
         playerInRoomA = true;
         statusOfA = 'playing';
+        roomModel.findOneAndUpdate.mockReturnValue({
+          lean: () => ({ exec: () => Promise.resolve({ _id: roomA }) }),
+        });
       });
 
       it('avisa al anfitrión de la sala cuando un jugador canta bingo', async () => {
@@ -1182,6 +1266,68 @@ describe('Bingo (e2e)', () => {
             cardType: 'physical',
           },
         });
+      });
+
+      it('deja pendientes los dos bingos si dos jugadores cantan casi a la vez', async () => {
+        const [first, second] = [new Types.ObjectId(), new Types.ObjectId()];
+        const players = [first, second].map((_id) => ({
+          _id,
+          name: 'Rosa',
+          cardType: 'physical',
+        }));
+        const calls: Types.ObjectId[] = [];
+        roomModel.findOne.mockImplementation(
+          (filter: { 'players._id'?: Types.ObjectId }) => ({
+            lean: () => ({
+              exec: () =>
+                Promise.resolve({
+                  _id: roomA,
+                  code: 'NIEVE',
+                  // La proyección `players.$` trae solo al buscado.
+                  players: players.filter(
+                    ({ _id }) =>
+                      !filter['players._id'] ||
+                      filter['players._id'].equals(_id),
+                  ),
+                  game: { status: 'playing', songs: songsOfA, calls },
+                }),
+            }),
+          }),
+        );
+        roomModel.findOneAndUpdate.mockImplementation(
+          (
+            _filter: object,
+            update: { $addToSet: { 'game.calls': Types.ObjectId } },
+          ) => ({
+            lean: () => ({
+              exec: () => {
+                calls.push(update.$addToSet['game.calls']);
+                return Promise.resolve({ _id: roomA });
+              },
+            }),
+          }),
+        );
+        const sockets = await Promise.all(
+          [first, second].map(async (id) => {
+            const socket = connect({ token: await playerToken(roomA, id) });
+            await connected(socket);
+            return socket;
+          }),
+        );
+
+        await expect(
+          Promise.all(sockets.map((socket) => call(socket, 'bingo'))),
+        ).resolves.toEqual([{ ok: true }, { ok: true }]);
+
+        const response = await request(app.getHttpServer())
+          .get(`/bingo/${roomA.toString()}/calls`)
+          .set('Authorization', authorization)
+          .expect(200);
+
+        expect(
+          response.body.players.map(({ id }: { id: string }) => id),
+        ).toEqual(calls.map(String));
+        expect(calls).toHaveLength(2);
       });
 
       it('responde ok: true sin avisar si el jugador ya ganó', async () => {

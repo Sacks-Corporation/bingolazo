@@ -2,17 +2,16 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   getSongTitle,
-  useBingoCalled,
   useFragmentPlayer,
+  usePendingBingos,
   useSavePlayback,
 } from '../../../hooks/bingo';
 import {
   gamePath,
   gameVerifyPath,
   type GameState,
-  type GameVerifyState,
 } from '../../../router/paths';
-import type { GameSongs, Player } from '../../../types/bingo';
+import type { GameSongs } from '../../../types/bingo';
 import { GameSession } from './GameSession';
 
 interface GameSessionContainerProps {
@@ -49,27 +48,24 @@ export function GameSessionContainer({
   } = useFragmentPlayer(game, save);
   const { songs, duration, interval } = game;
   const isInterval = phase === 'interval';
-  // Si dos jugadores cantan casi a la vez, se verifica al primero.
+  const { state: pendingState } = usePendingBingos(roomId);
+  // También los que llegaron mientras se recargaba o sin conexión.
+  const hasBingo =
+    pendingState.status === 'ready' && pendingState.pending.players.length > 0;
+  // Con el primero alcanza para salir: la verificación los pide todos.
   const isLeaving = useRef(false);
 
-  const handleBingo = useCallback(
-    async (player: Player) => {
-      if (isLeaving.current) {
-        return;
-      }
+  const goToVerify = useCallback(async () => {
+    if (isLeaving.current) {
+      return;
+    }
 
-      isLeaving.current = true;
-      pause();
-      // La API verifica contra el avance guardado: primero tiene que llegar.
-      await settle();
-
-      const state: GameVerifyState = { player };
-      void navigate(gameVerifyPath(roomId), { state });
-    },
-    [navigate, pause, roomId, settle],
-  );
-
-  useBingoCalled(roomId, handleBingo);
+    isLeaving.current = true;
+    pause();
+    // La API verifica contra el avance guardado: primero tiene que llegar.
+    await settle();
+    void navigate(gameVerifyPath(roomId));
+  }, [navigate, pause, roomId, settle]);
 
   useEffect(() => {
     if (shouldResume) {
@@ -78,6 +74,12 @@ export function GameSessionContainer({
       void navigate(gamePath(roomId), { replace: true, state: null });
     }
   }, [navigate, resume, roomId, shouldResume]);
+
+  useEffect(() => {
+    if (hasBingo) {
+      void goToVerify();
+    }
+  }, [hasBingo, goToVerify]);
 
   // La más nueva arriba. La que está sonando solo aparece si ya había sonado.
   const playedSongs = [...played].reverse().map((position) => ({

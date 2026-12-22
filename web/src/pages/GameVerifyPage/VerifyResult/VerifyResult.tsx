@@ -4,6 +4,8 @@ interface VerifyResultProps {
   /** Número de la canción en la que se detuvo la partida. */
   song: number;
   heading: string;
+  /** El título lleva un nombre: va más chico para que entre. */
+  isLongHeading?: boolean;
   title?: string;
   detail: string;
   actions: {
@@ -12,24 +14,26 @@ interface VerifyResultProps {
     isDisabled?: boolean;
     onClick: () => void;
   }[];
-  /** Por qué hay un botón deshabilitado. */
+  /** Quién más cantó bingo, o por qué no se puede seguir. */
   note?: string;
   error?: string | null;
 }
 
 const HEADING = {
   valid: 'text-[clamp(4rem,9.7vw,8.75rem)] text-gold',
+  winner: 'text-[clamp(3rem,6vw,5.5rem)] text-gold',
   invalid: 'text-[clamp(3rem,6.7vw,6rem)]',
   review: 'text-[clamp(3rem,5vw,4.5rem)]',
 } as const;
 
 const BUTTON =
-  'h-17 cursor-pointer rounded-full px-9 text-[19px] transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50';
+  'min-h-17 max-w-full cursor-pointer rounded-full px-9 py-2 text-[19px] wrap-anywhere transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50';
 
 export function VerifyResult({
   outcome,
   song,
   heading,
+  isLongHeading = false,
   title,
   detail,
   actions,
@@ -55,7 +59,7 @@ export function VerifyResult({
       </span>
 
       <h1
-        className={`max-w-full font-display leading-[0.95] font-extrabold tracking-[-2px] wrap-anywhere ${HEADING[outcome]}`}
+        className={`max-w-full font-display leading-[0.95] font-extrabold tracking-[-2px] wrap-anywhere ${HEADING[isLongHeading ? 'winner' : outcome]}`}
       >
         {heading}
       </h1>

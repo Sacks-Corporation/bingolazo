@@ -1,15 +1,15 @@
 export { appUrl } from './appUrl';
 export { DURATIONS, MAX_INTERVAL, MIN_INTERVAL, SIZES } from './gameSettings';
 export { getSongTitle } from './songTitle';
-export { useBingoCalled } from './useBingoCalled';
 export { useCountdownBeep } from './useCountdownBeep';
 export { useCreateRoom } from './useCreateRoom';
 export { useFragmentPlayer } from './useFragmentPlayer';
 export { useGameSongs } from './useGameSongs';
 export { useGameSetup } from './useGameSetup';
+export { usePendingBingos } from './usePendingBingos';
 export { usePlayers } from './usePlayers';
+export { useResolveBingo } from './useResolveBingo';
 export { useRoom } from './useRoom';
 export { useSavePlayback } from './useSavePlayback';
-export { useSaveWinner } from './useSaveWinner';
 export { useStartGame } from './useStartGame';
 export { useVerifyBingo } from './useVerifyBingo';

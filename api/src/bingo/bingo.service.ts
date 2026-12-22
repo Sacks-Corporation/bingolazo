@@ -7,7 +7,12 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isObjectIdOrHexString, Types, type Model } from 'mongoose';
+import {
+  isObjectIdOrHexString,
+  Types,
+  type Model,
+  type UpdateQuery,
+} from 'mongoose';
 import { isDuplicateKeyError } from '../database/duplicate-key-error';
 import {
   YoutubeService,
@@ -42,7 +47,14 @@ export interface RoomResult {
   code: string;
   game: Omit<
     Game,
-    'playlistTitle' | 'videoCount' | 'songs' | 'cards' | 'playback' | 'winners'
+    | 'playlistTitle'
+    | 'videoCount'
+    | 'songs'
+    | 'cards'
+    | 'playback'
+    | 'winners'
+    | 'calls'
+    | 'roundWinner'
   >;
 }
 
@@ -111,6 +123,16 @@ export interface PhysicalVerification extends VerificationBase {
 
 export type BingoVerification = DigitalVerification | PhysicalVerification;
 
+/** Los bingos que el anfitrión todavía no resolvió. */
+export interface PendingBingos {
+  /** En orden de llegada. */
+  players: PlayerSummary[];
+  /** El primero con un cartón válido desde que se detuvo la música. */
+  winner: PlayerSummary | null;
+  /** Si quedan jugadores para seguir la partida. */
+  canResume: boolean;
+}
+
 /** Lo mínimo para mostrar la sala de espera. */
 export interface RoomSummary {
   code: string;
@@ -164,6 +186,19 @@ function getSoundedSongs({ current, phase, played }: Playback): Set<number> {
   return new Set(phase === 'playing' ? [...played, current] : played);
 }
 
+function hasId(ids: Types.ObjectId[], id: Types.ObjectId): boolean {
+  return ids.some((other) => other.equals(id));
+}
+
+// Los que cantaron y falta resolver, en orden de llegada.
+function getCallers({ players, game }: Pick<Room, 'players' | 'game'>) {
+  const { calls = [], winners = [] } = game;
+
+  return calls.flatMap((id) =>
+    hasId(winners, id) ? [] : players.filter(({ _id }) => _id.equals(id)),
+  );
+}
+
 // Siguen en juego los que no ganaron, contando siempre al que canta: así repetir
 // el pedido de un ganador ya guardado da lo mismo. Con 2, al ganar uno no queda
 // con quién competir.
@@ -173,8 +208,7 @@ function canContinueAfter(
   playerId: Types.ObjectId,
 ): boolean {
   const inGame = players.filter(
-    ({ _id }) =>
-      _id.equals(playerId) || !winners.some((winner) => winner.equals(_id)),
+    ({ _id }) => _id.equals(playerId) || !hasId(winners, _id),
   );
 
   return inGame.length > 2;
@@ -412,32 +446,16 @@ export class BingoService {
       throw new BadRequestException('Esa canción no está en la partida.');
     }
 
-    const saved = await this.roomModel
-      .findOneAndUpdate(
-        {
-          _id: room._id,
-          hostId: new Types.ObjectId(hostId),
-          'game.status': 'playing',
-        },
-        { $set: { 'game.playback': playback } },
-        { projection: { _id: 1 }, runValidators: true },
-      )
-      .lean()
-      .exec();
-
-    if (!saved) {
-      // La sala venció o la partida terminó entre la lectura y la escritura.
-      const current = await this.findHostRoom(hostId, roomId);
-
-      if (!current) {
-        throw new NotFoundException(ROOM_NOT_FOUND);
-      }
-
-      assertPlaying(current.game.status);
-      throw new ServiceUnavailableException(
-        'No pudimos guardar el avance. Probá de nuevo.',
-      );
-    }
+    await this.updatePlayingRoom(
+      hostId,
+      roomId,
+      {
+        $set: { 'game.playback': playback },
+        // Al reanudar la música, el próximo bingo es de otra ronda.
+        ...(playback.isPaused ? {} : { $unset: { 'game.roundWinner': 1 } }),
+      },
+      'No pudimos guardar el avance. Probá de nuevo.',
+    );
 
     return toPlaybackEvent(playback, songs.length);
   }
@@ -491,7 +509,8 @@ export class BingoService {
   }
 
   /**
-   * Guarda a un jugador como ganador para seguir la partida con el resto.
+   * Guarda a un jugador que completó su cartón y resuelve su bingo, para seguir
+   * con el resto. El primero de la ronda queda como el ganador que se destaca.
    * Repetir el pedido no cambia nada. El cartón digital se vuelve a comprobar;
    * con el físico se confía en el anfitrión.
    */
@@ -506,7 +525,17 @@ export class BingoService {
       playerId,
     );
 
-    if (!canContinueAfter(room.players, room.game.winners ?? [], player._id)) {
+    const { winners = [], roundWinner } = room.game;
+    // Con otro bingo pendiente se guarda igual: hay que verificarlo aunque la
+    // partida no pueda seguir.
+    const hasOtherCallers = getCallers(room).some(
+      ({ _id }) => !_id.equals(player._id),
+    );
+
+    if (
+      !hasOtherCallers &&
+      !canContinueAfter(room.players, winners, player._id)
+    ) {
       throw new ConflictException(
         'No quedan jugadores suficientes para seguir jugando.',
       );
@@ -519,32 +548,102 @@ export class BingoService {
       throw new ConflictException('El cartón todavía no está completo.');
     }
 
+    await this.updatePlayingRoom(
+      hostId,
+      roomId,
+      {
+        $addToSet: { 'game.winners': player._id },
+        $pull: { 'game.calls': player._id },
+        ...(roundWinner ? {} : { $set: { 'game.roundWinner': player._id } }),
+      },
+      'No pudimos guardar al ganador. Probá de nuevo.',
+    );
+  }
+
+  /** Los bingos que falta resolver en una partida en juego. */
+  async getPendingBingos(
+    hostId: string,
+    roomId: string,
+  ): Promise<PendingBingos> {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    assertPlaying(room.game.status);
+
+    const { winners = [], roundWinner } = room.game;
+    const winner = room.players.find(({ _id }) => roundWinner?.equals(_id));
+    const inGame = room.players.filter(({ _id }) => !hasId(winners, _id));
+
+    return {
+      players: getCallers(room).map(toPlayerSummary),
+      winner: winner ? toPlayerSummary(winner) : null,
+      // Sin ganadores se sigue siempre: se puede jugar de a uno.
+      canResume: winners.length === 0 || inGame.length > 1,
+    };
+  }
+
+  /**
+   * El anfitrión descarta el bingo de un jugador, que sigue en juego y puede
+   * volver a cantar. Repetir el pedido no cambia nada.
+   */
+  async dismissBingo(
+    hostId: string,
+    roomId: string,
+    playerId: string,
+  ): Promise<void> {
+    if (!isObjectIdOrHexString(roomId)) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    if (!isObjectIdOrHexString(playerId)) {
+      throw new NotFoundException('El jugador no está en la sala.');
+    }
+
+    await this.updatePlayingRoom(
+      hostId,
+      roomId,
+      { $pull: { 'game.calls': new Types.ObjectId(playerId) } },
+      'No pudimos descartar el bingo. Probá de nuevo.',
+    );
+  }
+
+  /**
+   * Suma el bingo de un jugador a los pendientes. Si ya estaba, conserva su
+   * lugar. Devuelve si quedó: no, si la partida no está en juego, el jugador no
+   * está en la sala o ya ganó.
+   */
+  async addCall(roomId: string, playerId: string): Promise<boolean> {
+    const id = new Types.ObjectId(playerId);
     const saved = await this.roomModel
       .findOneAndUpdate(
         {
-          _id: room._id,
-          hostId: new Types.ObjectId(hostId),
+          _id: new Types.ObjectId(roomId),
+          'players._id': id,
           'game.status': 'playing',
+          'game.winners': { $ne: id },
         },
-        { $addToSet: { 'game.winners': player._id } },
+        { $addToSet: { 'game.calls': id } },
         { projection: { _id: 1 }, runValidators: true },
       )
       .lean()
       .exec();
 
-    if (!saved) {
-      // La sala venció o la partida terminó entre la lectura y la escritura.
-      const current = await this.findHostRoom(hostId, roomId);
+    return saved !== null;
+  }
 
-      if (!current) {
-        throw new NotFoundException(ROOM_NOT_FOUND);
-      }
-
-      assertPlaying(current.game.status);
-      throw new ServiceUnavailableException(
-        'No pudimos guardar al ganador. Probá de nuevo.',
-      );
-    }
+  /** Saca de los pendientes el bingo que canceló un jugador, si estaba. */
+  async cancelCall(roomId: string, playerId: string): Promise<void> {
+    await this.roomModel
+      .findOneAndUpdate(
+        { _id: new Types.ObjectId(roomId) },
+        { $pull: { 'game.calls': new Types.ObjectId(playerId) } },
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
   }
 
   /** Por dónde va la partida de una sala, o `null` si no está en juego. */
@@ -746,6 +845,42 @@ export class BingoService {
     }
 
     return { room, player };
+  }
+
+  // Modifica la sala del anfitrión solo si su partida está en juego. Si no se
+  // pudo, informa por qué.
+  private async updatePlayingRoom(
+    hostId: string,
+    roomId: string,
+    update: UpdateQuery<Room>,
+    failureMessage: string,
+  ): Promise<void> {
+    const saved = await this.roomModel
+      .findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(roomId),
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'playing',
+        },
+        update,
+        { projection: { _id: 1 }, runValidators: true },
+      )
+      .lean()
+      .exec();
+
+    if (saved) {
+      return;
+    }
+
+    // La sala no existe, venció, o la partida terminó antes de escribir.
+    const current = await this.findHostRoom(hostId, roomId);
+
+    if (!current) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    assertPlaying(current.game.status);
+    throw new ServiceUnavailableException(failureMessage);
   }
 
   // Los ids que no son válidos o de salas ajenas dan `null`, igual que las

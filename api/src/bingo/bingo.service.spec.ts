@@ -644,6 +644,18 @@ describe('BingoService', () => {
       expect(update).toEqual({ $set: { 'game.playback': playback } });
     });
 
+    it('al reanudar la música olvida al ganador de la ronda', async () => {
+      findRoom(room('playing'));
+      const resumed = { ...playback, isPaused: false };
+
+      await service.savePlayback(hostId, id, resumed);
+
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $set: { 'game.playback': resumed },
+        $unset: { 'game.roundWinner': 1 },
+      });
+    });
+
     it.each([
       ['current', { current: 2 }],
       ['played', { played: [0, 2] }],
@@ -910,6 +922,8 @@ describe('BingoService', () => {
     const room = ({
       players = 3,
       winners = undefined as Types.ObjectId[] | undefined,
+      calls = undefined as Types.ObjectId[] | undefined,
+      roundWinner = undefined as Types.ObjectId | undefined,
       cardType = 'digital',
       status = 'playing',
       playback = complete as object,
@@ -919,7 +933,16 @@ describe('BingoService', () => {
       players: [playerId, ...others]
         .slice(0, players)
         .map((_id) => ({ _id, name: 'Tomi', cardType })),
-      game: { status, size: 3, songs, cards, playback, winners },
+      game: {
+        status,
+        size: 3,
+        songs,
+        cards,
+        playback,
+        winners,
+        calls,
+        roundWinner,
+      },
     });
     const findRoom = (options?: Parameters<typeof room>[0]) =>
       roomModel.findOne.mockReturnValue(query(room(options)));
@@ -962,10 +985,45 @@ describe('BingoService', () => {
           hostId: new Types.ObjectId(hostId),
           'game.status': 'playing',
         },
-        { $addToSet: { 'game.winners': playerId } },
+        {
+          $addToSet: { 'game.winners': playerId },
+          $pull: { 'game.calls': playerId },
+          $set: { 'game.roundWinner': playerId },
+        },
         { projection: { _id: 1 }, runValidators: true },
       );
     });
+
+    it('no reemplaza al que ya ganó la ronda', async () => {
+      findRoom({ players: 3, roundWinner: others[0], calls: [playerId] });
+
+      await save();
+
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $addToSet: { 'game.winners': playerId },
+        $pull: { 'game.calls': playerId },
+      });
+    });
+
+    it('con 2 en juego guarda al primero si el otro también cantó', async () => {
+      findRoom({ players: 2, calls: [playerId, others[0]] });
+
+      await expect(save()).resolves.toBeUndefined();
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['el suyo', 2, [playerId], undefined],
+      ['el de uno que ya ganó', 2, [playerId, others[0]], [others[0]]],
+    ])(
+      'con 2 en juego responde 409 si el único bingo pendiente es %s',
+      async (_name, players, calls, winners) => {
+        findRoom({ players, calls, winners });
+
+        await expect(save()).rejects.toBeInstanceOf(ConflictException);
+        expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
 
     it('confía en el anfitrión si el cartón es físico', async () => {
       findRoom({ cardType: 'physical', cards: [], playback: { current: 0 } });
@@ -1020,6 +1078,147 @@ describe('BingoService', () => {
         await expect(save()).rejects.toBeInstanceOf(exception);
       },
     );
+  });
+
+  describe('bingos pendientes', () => {
+    const roomId = new Types.ObjectId();
+    const [ana, beto, caro] = [
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+    ];
+    const query = (value: object | null) => ({
+      lean: () => ({ exec: () => Promise.resolve(value) }),
+    });
+    const room = (game: object = {}, ids = [ana, beto, caro]) => ({
+      _id: roomId,
+      players: ids.map((_id) => ({ _id, name: 'Tomi', cardType: 'digital' })),
+      game: { status: 'playing', ...game },
+    });
+    const summary = (id: Types.ObjectId) => ({
+      id: id.toString(),
+      name: 'Tomi',
+      cardType: 'digital',
+    });
+    const getPending = () =>
+      service.getPendingBingos(hostId, roomId.toString());
+    const dismiss = (id = roomId.toString(), playerId = ana.toString()) =>
+      service.dismissBingo(hostId, id, playerId);
+
+    it('los devuelve en el orden en que cantaron', async () => {
+      roomModel.findOne.mockReturnValue(query(room({ calls: [caro, ana] })));
+
+      await expect(getPending()).resolves.toEqual({
+        players: [summary(caro), summary(ana)],
+        winner: null,
+        canResume: true,
+      });
+    });
+
+    it('no incluye a los que ya ganaron ni a los que no están', async () => {
+      roomModel.findOne.mockReturnValue(
+        query(
+          room({
+            calls: [ana, new Types.ObjectId(), beto],
+            winners: [ana],
+            roundWinner: ana,
+          }),
+        ),
+      );
+
+      await expect(getPending()).resolves.toEqual({
+        players: [summary(beto)],
+        winner: summary(ana),
+        canResume: true,
+      });
+    });
+
+    it.each([
+      ['de a uno y sin ganadores', [ana], undefined, true],
+      ['con 2 en juego tras un ganador', [ana, beto, caro], [ana], true],
+      ['con 1 en juego tras un ganador', [ana, beto], [ana], false],
+      ['si completaron todos', [ana, beto], [ana, beto], false],
+    ])('canResume %s', async (_name, ids, winners, canResume) => {
+      roomModel.findOne.mockReturnValue(query(room({ winners }, ids)));
+
+      await expect(getPending()).resolves.toMatchObject({ canResume });
+    });
+
+    it.each([
+      ['no existe', null, NotFoundException],
+      ['no empezó', room({ status: 'waiting' }), ConflictException],
+      ['ya terminó', room({ status: 'finished' }), ConflictException],
+    ])('rechaza los pedidos si la partida %s', async (_name, value, error) => {
+      roomModel.findOne.mockReturnValue(query(value));
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
+
+      await expect(getPending()).rejects.toBeInstanceOf(error);
+      await expect(dismiss()).rejects.toBeInstanceOf(error);
+    });
+
+    it('descarta el bingo de un jugador', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+
+      await dismiss();
+
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
+        {
+          _id: roomId,
+          hostId: new Types.ObjectId(hostId),
+          'game.status': 'playing',
+        },
+        { $pull: { 'game.calls': ana } },
+        { projection: { _id: 1 }, runValidators: true },
+      );
+    });
+
+    it('responde 404 sin escribir si un id no es válido', async () => {
+      await expect(dismiss('no-es-un-id')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(dismiss(undefined, 'no-es-un-id')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('suma un bingo sin repetirlo, solo si el jugador sigue en juego', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+
+      await expect(
+        service.addCall(roomId.toString(), ana.toString()),
+      ).resolves.toBe(true);
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
+        {
+          _id: roomId,
+          'players._id': ana,
+          'game.status': 'playing',
+          'game.winners': { $ne: ana },
+        },
+        { $addToSet: { 'game.calls': ana } },
+        { projection: { _id: 1 }, runValidators: true },
+      );
+    });
+
+    it('avisa si el bingo no se pudo sumar', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query(null));
+
+      await expect(
+        service.addCall(roomId.toString(), ana.toString()),
+      ).resolves.toBe(false);
+    });
+
+    it('saca el bingo que canceló el jugador', async () => {
+      roomModel.findOneAndUpdate.mockReturnValue(query({ _id: roomId }));
+
+      await service.cancelCall(roomId.toString(), ana.toString());
+
+      expect(roomModel.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
+        { _id: roomId },
+        { $pull: { 'game.calls': ana } },
+        { projection: { _id: 1 }, runValidators: true },
+      );
+    });
   });
 
   describe('getCard', () => {

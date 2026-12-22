@@ -154,8 +154,9 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   /**
-   * Un jugador canta bingo: se le avisa al anfitrión. Qué se hace con el aviso
-   * (pausar, verificar, terminar la partida) queda para el anfitrión. Si falla
+   * Un jugador canta bingo: queda pendiente en la partida y se le avisa al
+   * anfitrión. Se guarda antes de avisar: así no se pierde si el anfitrión está
+   * verificando otro, recargando la página o sin conexión. Si falla
    * la base no se responde `ok: false`: sin ack, la app reintenta.
    *
    * Un ganador ya guardado no vuelve a cantar: se le responde `ok: true`, para
@@ -176,6 +177,11 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
     }
 
     const { roomId, id, name, cardType } = player;
+
+    if (!(await this.bingo.addCall(roomId, id))) {
+      return { ok: false };
+    }
+
     const event: BingoCalledEvent = {
       roomId,
       player: { id, name, cardType },
@@ -186,7 +192,7 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
     return { ok: true };
   }
 
-  /** El jugador se equivocó: se le avisa al anfitrión que no hay bingo. */
+  /** El jugador se equivocó: su bingo deja de estar pendiente y se avisa. */
   @SubscribeMessage('cancel-bingo')
   async handleCancelBingo(
     @ConnectedSocket() client: Socket,
@@ -196,6 +202,8 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
     if (!player) {
       return { ok: false };
     }
+
+    await this.bingo.cancelCall(player.roomId, player.id);
 
     const event: BingoCancelledEvent = {
       roomId: player.roomId,
