@@ -22,7 +22,7 @@ export function SegmentedControl<T extends number>({
       <span id={`${id}-label`} className="text-[15px] font-semibold text-mist">
         {label}
       </span>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid auto-cols-fr grid-flow-col gap-2">
         {options.map((option) => (
           <label
             key={option.value}

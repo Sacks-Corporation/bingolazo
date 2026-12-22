@@ -10,6 +10,7 @@ interface VerifiedCardProps {
 
 // Con 5 columnas los casilleros son angostos: la letra va más chica.
 const GRID: Record<GameSize, string> = {
+  2: 'grid-cols-2 text-base',
   3: 'grid-cols-3 text-sm',
   4: 'grid-cols-4 text-sm',
   5: 'grid-cols-5 text-xs',

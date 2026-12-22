@@ -15,6 +15,7 @@ import {
 } from '../auth/google-errors';
 import type { AppConfig, GoogleConfig } from '../config/configuration';
 import { UsersService } from '../users/users.service';
+import { DEMO_PLAYLIST, DEMO_VIDEOS } from './demo-playlist';
 import { parseIsoDuration } from './parse-iso-duration';
 
 const PLAYLISTS_URL = 'https://www.googleapis.com/youtube/v3/playlists';
@@ -156,6 +157,10 @@ export class YoutubeService {
     const client = await this.connect(userId);
     let items: YoutubePlaylist[] | undefined;
 
+    if (playlistId === DEMO_PLAYLIST.id) {
+      return DEMO_PLAYLIST;
+    }
+
     try {
       const { data } = await client.request<YoutubePlaylistPage>({
         url: PLAYLISTS_URL,
@@ -192,6 +197,10 @@ export class YoutubeService {
     const client = await this.connect(userId);
     const videos = new Map<string, Video>();
     let pageToken: string | undefined;
+
+    if (playlistId === DEMO_PLAYLIST.id) {
+      return this.addVideoDetails(client, DEMO_VIDEOS);
+    }
 
     try {
       do {

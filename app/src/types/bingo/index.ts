@@ -1,5 +1,5 @@
 /** Filas y columnas del cartón: 4 es un cartón de 4 × 4. */
-export type GameSize = 3 | 4 | 5;
+export type GameSize = 2 | 3 | 4 | 5;
 
 /** Una canción del cartón. */
 export interface CardSong {

@@ -10,5 +10,5 @@ export const DURATIONS = [30, 45, 60] as const;
 export type GameDuration = (typeof DURATIONS)[number];
 
 /** Filas y columnas del cartón: 4 es un cartón de 4 × 4. */
-export const SIZES = [3, 4, 5] as const;
+export const SIZES = [2, 3, 4, 5] as const;
 export type GameSize = (typeof SIZES)[number];

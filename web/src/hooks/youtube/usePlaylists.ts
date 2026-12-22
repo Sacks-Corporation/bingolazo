@@ -2,6 +2,7 @@ import axios from 'axios';
 import { useCallback, useEffect, useState } from 'react';
 import { getPlaylists } from '../../api/youtube';
 import type { Playlist, PlaylistsStatus } from '../../types/youtube';
+import { DEMO_PLAYLIST } from './demoPlaylist';
 
 interface PlaylistsState {
   status: PlaylistsStatus;
@@ -31,7 +32,7 @@ export function usePlaylists() {
         if (!cancelled) {
           setState({
             status: 'ready',
-            playlists: playlists.filter(isPlayable),
+            playlists: [DEMO_PLAYLIST, ...playlists.filter(isPlayable)],
           });
         }
       })
