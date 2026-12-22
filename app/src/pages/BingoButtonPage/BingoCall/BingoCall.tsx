@@ -1,10 +1,10 @@
 interface BingoCallProps {
   isPending: boolean;
-  hasError: boolean;
+  errorMessage: string | null;
   onCall: () => void;
 }
 
-export function BingoCall({ isPending, hasError, onCall }: BingoCallProps) {
+export function BingoCall({ isPending, errorMessage, onCall }: BingoCallProps) {
   return (
     <>
       <p className="flex items-start gap-3.5 self-stretch rounded-2xl border-[1.5px] border-line bg-white p-4.5 text-[17px] leading-[1.45]">
@@ -39,9 +39,9 @@ export function BingoCall({ isPending, hasError, onCall }: BingoCallProps) {
         >
           BINGO
         </button>
-        {hasError && (
+        {errorMessage && (
           <p role="alert" className="text-center font-semibold text-danger">
-            No pudimos avisar. Revisá tu conexión y probá de nuevo.
+            {errorMessage}
           </p>
         )}
       </div>

@@ -34,6 +34,7 @@ export function BingoButtonPageContainer() {
       roomCode={player.roomCode}
       cardNumber={state.card.number}
       songNumber={playback?.song}
+      minSongs={state.card.size ** 2}
       isCalled={isCalled}
       isPending={isPending}
       error={error}

@@ -1026,10 +1026,21 @@ describe('BingoService', () => {
     );
 
     it('confía en el anfitrión si el cartón es físico', async () => {
-      findRoom({ cardType: 'physical', cards: [], playback: { current: 0 } });
+      findRoom({ cardType: 'physical', cards: [] });
 
       await expect(save()).resolves.toBeUndefined();
       expect(roomModel.findOneAndUpdate).toHaveBeenCalledOnce();
+    });
+
+    it('responde 409 si no sonaron canciones suficientes para un cartón físico', async () => {
+      findRoom({
+        cardType: 'physical',
+        cards: [],
+        playback: { ...complete, played: complete.played.slice(0, 8) },
+      });
+
+      await expect(save()).rejects.toBeInstanceOf(ConflictException);
+      expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -1439,6 +1450,7 @@ describe('BingoService', () => {
         _id: roomId,
         code: 'NIEVE',
         players: [{ _id: playerId, name: 'Tomi', cardType: 'physical' }],
+        game: { size: 3 },
       });
 
       await expect(
@@ -1450,10 +1462,17 @@ describe('BingoService', () => {
         roomId: roomId.toString(),
         roomCode: 'NIEVE',
         isWinner: false,
+        canCallBingo: false,
       });
       expect(roomModel.findOne).toHaveBeenCalledWith(
         { _id: roomId, 'players._id': playerId, 'game.status': 'playing' },
-        { code: 1, 'players.$': 1, 'game.winners': 1 },
+        {
+          code: 1,
+          'players.$': 1,
+          'game.winners': 1,
+          'game.size': 1,
+          'game.playback': 1,
+        },
       );
     });
 
@@ -1462,13 +1481,44 @@ describe('BingoService', () => {
         _id: roomId,
         code: 'NIEVE',
         players: [{ _id: playerId, name: 'Tomi', cardType: 'physical' }],
-        game: { winners: [playerId] },
+        game: { size: 3, winners: [playerId] },
       });
 
       await expect(
         service.findPlayerInGame(roomId.toString(), playerId.toString()),
       ).resolves.toMatchObject({ isWinner: true });
     });
+
+    it.each([
+      ['físico', 'physical', 3, 7, 'playing', false],
+      ['físico', 'physical', 3, 8, 'interval', false],
+      // La que está sonando también cuenta.
+      ['físico', 'physical', 3, 8, 'playing', true],
+      ['físico', 'physical', 3, 9, 'interval', true],
+      ['físico', 'physical', 4, 9, 'interval', false],
+      ['digital', 'digital', 3, 0, 'playing', true],
+    ])(
+      'con cartón %s (%s) de %i por lado, %i reveladas y fase %s, canCallBingo es %s',
+      async (_name, cardType, size, count, phase, expected) => {
+        findRoom({
+          _id: roomId,
+          code: 'NIEVE',
+          players: [{ _id: playerId, name: 'Tomi', cardType }],
+          game: {
+            size,
+            playback: {
+              current: count,
+              phase,
+              played: Array.from({ length: count }, (_, i) => i),
+            },
+          },
+        });
+
+        await expect(
+          service.findPlayerInGame(roomId.toString(), playerId.toString()),
+        ).resolves.toMatchObject({ canCallBingo: expected });
+      },
+    );
 
     it('devuelve null si la partida no está en juego o el jugador no está', async () => {
       findRoom(null);

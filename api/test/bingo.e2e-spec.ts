@@ -631,6 +631,7 @@ describe('Bingo (e2e)', () => {
     const roomId = new Types.ObjectId();
     const playerId = new Types.ObjectId();
     const rivals = [new Types.ObjectId(), new Types.ObjectId()];
+    const enoughSongs = Array.from({ length: body.size ** 2 }, (_, i) => i);
     const query = (room: object | null) => ({
       lean: () => ({ exec: () => Promise.resolve(room) }),
     });
@@ -682,7 +683,7 @@ describe('Bingo (e2e)', () => {
     it.each([
       ['con 3 jugadores', {}],
       ['si ya estaba guardado', { winners: [playerId] }],
-      ['con cartón físico', { cardType: 'physical', played: [] }],
+      ['con cartón físico', { cardType: 'physical', played: enoughSongs }],
     ])('responde 204 sin cuerpo %s', async (_name, options) => {
       findRoom(options);
 
@@ -700,6 +701,7 @@ describe('Bingo (e2e)', () => {
       ['quedan 2 jugadores', { players: 2 }],
       ['de 3 jugadores ya ganó otro', { winners: [rivals[0]] }],
       ['el cartón digital está incompleto', { played: [0] }],
+      ['sonaron pocas para un cartón físico', { cardType: 'physical' }],
       ['la partida no empezó', { status: 'waiting' }],
       ['la partida ya terminó', { status: 'finished' }],
     ])('responde 409 si %s', async (_name, options) => {
@@ -953,6 +955,8 @@ describe('Bingo (e2e)', () => {
     let playerInRoomA = false;
     let statusOfA = 'waiting';
     let winnersOfA: Types.ObjectId[] = [];
+    const enoughSongs = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    let playedOfA = enoughSongs;
     const songsOfA = [{ videoId: 'v1' }, { videoId: 'v2' }];
     const playerOfA = new Types.ObjectId();
     const join = (socket: Socket, roomId: unknown) =>
@@ -970,6 +974,7 @@ describe('Bingo (e2e)', () => {
       playerInRoomA = false;
       statusOfA = 'waiting';
       winnersOfA = [];
+      playedOfA = enoughSongs;
       // Las salas A y B son del anfitrión; la ajena es de otra persona.
       roomModel.findOne.mockImplementation(
         (
@@ -1000,7 +1005,15 @@ describe('Bingo (e2e)', () => {
                     players: [
                       { _id: playerOfA, name: 'Rosa', cardType: 'physical' },
                     ],
-                    game: { winners: winnersOfA },
+                    game: {
+                      size: 3,
+                      winners: winnersOfA,
+                      playback: {
+                        current: 8,
+                        phase: 'interval',
+                        played: playedOfA,
+                      },
+                    },
                   }
                 : null;
           } else if (projection && 'game.status' in projection) {
@@ -1289,7 +1302,13 @@ describe('Bingo (e2e)', () => {
                       !filter['players._id'] ||
                       filter['players._id'].equals(_id),
                   ),
-                  game: { status: 'playing', songs: songsOfA, calls },
+                  game: {
+                    status: 'playing',
+                    size: 3,
+                    songs: songsOfA,
+                    playback: { played: enoughSongs },
+                    calls,
+                  },
                 }),
             }),
           }),
@@ -1328,6 +1347,24 @@ describe('Bingo (e2e)', () => {
           response.body.players.map(({ id }: { id: string }) => id),
         ).toEqual(calls.map(String));
         expect(calls).toHaveLength(2);
+      });
+
+      it('rechaza el bingo sin avisar si sonaron pocas canciones', async () => {
+        playedOfA = [0, 1, 2];
+        const host = await hostSocket();
+        await join(host, roomA.toString());
+        const onCalled = vi.fn();
+        host.on('bingo-called', onCalled);
+        const player = await playerSocket(roomA);
+
+        await expect(call(player, 'bingo')).resolves.toEqual({
+          ok: false,
+          reason: 'too-early',
+        });
+        // Cuando vuelve este ack, un aviso ya habría llegado.
+        await join(host, roomA.toString());
+        expect(onCalled).not.toHaveBeenCalled();
+        expect(roomModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
 
       it('responde ok: true sin avisar si el jugador ya ganó', async () => {

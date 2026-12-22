@@ -14,6 +14,8 @@ type BingoButtonPageProps =
       cardNumber: number;
       /** `undefined` mientras no se sabe. */
       songNumber?: number;
+      /** Canciones que tienen que sonar para que pueda haber bingo. */
+      minSongs: number;
       isCalled: boolean;
       isPending: boolean;
       error: BingoCallError | null;
@@ -51,7 +53,8 @@ export function BingoButtonPage(props: BingoButtonPageProps) {
             ) : (
               <BingoCall
                 isPending={props.isPending}
-                hasError={props.error === 'call'}
+                minSongs={props.minSongs}
+                error={props.error}
                 onCall={props.onCall}
               />
             )}

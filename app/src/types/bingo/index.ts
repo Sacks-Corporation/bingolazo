@@ -39,10 +39,16 @@ export interface AckResponse {
   ok: boolean;
 }
 
+/** La respuesta (ack) de la API al cantar bingo. */
+export interface BingoAckResponse extends AckResponse {
+  /** `too-early`: todavía no sonaron canciones para completar un cartón. */
+  reason?: 'too-early';
+}
+
 /** Lo que manda el jugador a la API por el WebSocket. */
 export interface ClientToServerEvents {
   /** Canta bingo: la API se lo avisa al anfitrión. */
-  bingo: (ack: (response: AckResponse) => void) => void;
+  bingo: (ack: (response: BingoAckResponse) => void) => void;
   /** Se equivocó: la API le avisa al anfitrión que no hay bingo. */
   'cancel-bingo': (ack: (response: AckResponse) => void) => void;
 }

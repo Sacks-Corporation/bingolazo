@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
+import type { BingoAckResponse } from '../../types/bingo';
 import { useSocket } from '../socket';
 
 // Si no hay conexión, Socket.IO guarda el mensaje hasta reconectar: el límite
 // evita que el jugador espere sin saber nada.
 const ACK_TIMEOUT_MS = 5000;
 
-/** `call`: no se pudo cantar bingo; `cancel`: no se pudo cancelar. */
-export type BingoCallError = 'call' | 'cancel';
+/**
+ * `call`: no se pudo cantar bingo; `too-early`: todavía no sonaron canciones
+ * suficientes para que haya bingo; `cancel`: no se pudo cancelar.
+ */
+export type BingoCallError = 'call' | 'too-early' | 'cancel';
 
 type BingoMessage = 'bingo' | 'cancel-bingo';
 
@@ -33,12 +37,14 @@ export function useBingoCall() {
     const failure: BingoCallError = message === 'bingo' ? 'call' : 'cancel';
 
     try {
-      const { ok } = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck(message);
+      const { ok, reason }: BingoAckResponse = await socket
+        .timeout(ACK_TIMEOUT_MS)
+        .emitWithAck(message);
 
       if (ok) {
         setIsCalled(message === 'bingo');
       } else {
-        setError(failure);
+        setError(reason ?? failure);
       }
     } catch {
       setError(failure);

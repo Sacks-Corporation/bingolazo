@@ -158,7 +158,15 @@ export interface PlayerSession extends PlayerSummary {
 export interface PlayerInGame extends PlayerSession {
   /** Ya está guardado como ganador. */
   isWinner: boolean;
+  /**
+   * Con cartón físico, si ya sonaron canciones suficientes para completar uno.
+   * Con cartón digital es siempre `true`: se comprueba el cartón al verificar.
+   */
+  canCallBingo: boolean;
 }
+
+// Lo que se lee de la partida cuando un jugador canta bingo.
+type CallerGame = Pick<Game, 'winners' | 'size' | 'playback'>;
 
 // Las salas iniciadas antes de guardar el avance no lo tienen: arrancan de cero.
 function toPlayback(playback: Playback | undefined): Playback {
@@ -184,6 +192,12 @@ function toPlaybackEvent(
 // completar su cartón antes de que se revele y pase a `played`.
 function getSoundedSongs({ current, phase, played }: Playback): Set<number> {
   return new Set(phase === 'playing' ? [...played, current] : played);
+}
+
+// Bingo es el cartón completo: antes de que suenen tantas canciones como entran
+// en uno, ningún cartón físico puede haber ganado.
+function hasEnoughSongs({ size, playback }: Pick<Game, 'size' | 'playback'>) {
+  return getSoundedSongs(toPlayback(playback)).size >= size * size;
 }
 
 function hasId(ids: Types.ObjectId[], id: Types.ObjectId): boolean {
@@ -512,7 +526,8 @@ export class BingoService {
    * Guarda a un jugador que completó su cartón y resuelve su bingo, para seguir
    * con el resto. El primero de la ronda queda como el ganador que se destaca.
    * Repetir el pedido no cambia nada. El cartón digital se vuelve a comprobar;
-   * con el físico se confía en el anfitrión.
+   * con el físico se confía en el anfitrión, siempre que hayan sonado canciones
+   * suficientes para completarlo.
    */
   async saveWinner(
     hostId: string,
@@ -546,6 +561,12 @@ export class BingoService {
       !checkCard(room.game, player._id).isComplete
     ) {
       throw new ConflictException('El cartón todavía no está completo.');
+    }
+
+    if (player.cardType === 'physical' && !hasEnoughSongs(room.game)) {
+      throw new ConflictException(
+        'Todavía no sonaron canciones suficientes para que haya bingo.',
+      );
     }
 
     await this.updatePlayingRoom(
@@ -780,15 +801,20 @@ export class BingoService {
       roomId,
       playerId,
       { 'game.status': 'playing' },
-      { 'game.winners': 1 },
+      { 'game.winners': 1, 'game.size': 1, 'game.playback': 1 },
     );
 
-    return (
-      found && {
-        ...found.session,
-        isWinner: found.winners.some((winner) => winner.equals(playerId)),
-      }
-    );
+    if (!found?.game) {
+      return null;
+    }
+
+    const { session, game } = found;
+
+    return {
+      ...session,
+      isWinner: (game.winners ?? []).some((winner) => winner.equals(playerId)),
+      canCallBingo: session.cardType === 'digital' || hasEnoughSongs(game),
+    };
   }
 
   private async findPlayerWhere(
@@ -796,7 +822,7 @@ export class BingoService {
     playerId: string,
     filter: Record<string, unknown>,
     projection: Record<string, 1> = {},
-  ): Promise<{ session: PlayerSession; winners: Types.ObjectId[] } | null> {
+  ): Promise<{ session: PlayerSession; game?: CallerGame } | null> {
     if (!isObjectIdOrHexString(roomId) || !isObjectIdOrHexString(playerId)) {
       return null;
     }
@@ -812,14 +838,14 @@ export class BingoService {
         { code: 1, 'players.$': 1, ...projection },
       )
       // La proyección se arma en tiempo de ejecución: el tipo va a mano.
-      .lean<Pick<Room, 'code' | 'players'> & { game?: Pick<Game, 'winners'> }>()
+      .lean<Pick<Room, 'code' | 'players'> & { game?: CallerGame }>()
       .exec();
     const player = room?.players[0];
 
     return player
       ? {
           session: { ...toPlayerSummary(player), roomId, roomCode: room.code },
-          winners: room.game?.winners ?? [],
+          game: room.game,
         }
       : null;
   }

@@ -346,6 +346,8 @@ describe('BingoGateway', () => {
       cardType: 'physical',
       roomId: 'room-1',
       roomCode: 'NIEVE',
+      isWinner: false,
+      canCallBingo: true,
     };
     let emit: ReturnType<typeof vi.fn>;
     let to: ReturnType<typeof vi.fn>;
@@ -434,6 +436,7 @@ describe('BingoGateway', () => {
     bingo.findPlayerInGame.mockResolvedValue({
       id: 'player-1',
       roomId: 'room-1',
+      canCallBingo: true,
     });
     bingo.addCall.mockResolvedValue(false);
 
@@ -442,6 +445,25 @@ describe('BingoGateway', () => {
         data: { playerId: 'player-1', roomId: 'room-1' },
       } as unknown as Socket),
     ).resolves.toEqual({ ok: false });
+    expect(to).not.toHaveBeenCalled();
+  });
+
+  it('rechaza el bingo sin guardarlo ni avisar si es demasiado pronto', async () => {
+    const to = vi.fn();
+    gateway.server = { to } as unknown as Server;
+    bingo.findPlayerInGame.mockResolvedValue({
+      id: 'player-1',
+      roomId: 'room-1',
+      isWinner: false,
+      canCallBingo: false,
+    });
+
+    await expect(
+      gateway.handleBingo({
+        data: { playerId: 'player-1', roomId: 'room-1' },
+      } as unknown as Socket),
+    ).resolves.toEqual({ ok: false, reason: 'too-early' });
+    expect(bingo.addCall).not.toHaveBeenCalled();
     expect(to).not.toHaveBeenCalled();
   });
 

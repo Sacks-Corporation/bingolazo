@@ -26,6 +26,13 @@ export const INTERNAL_ERROR = 'internal';
 /** Veces que se relee el avance si cambia mientras se lee. */
 export const MAX_PLAYBACK_READS = 3;
 
+/** El ack de `bingo`. */
+export interface BingoAck {
+  ok: boolean;
+  /** `too-early`: todavía no sonaron canciones para completar un cartón. */
+  reason?: 'too-early';
+}
+
 /** Lo que recibe el anfitrión cuando un jugador canta bingo. */
 export interface BingoCalledEvent {
   roomId: string;
@@ -161,11 +168,12 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
    *
    * Un ganador ya guardado no vuelve a cantar: se le responde `ok: true`, para
    * que la app siga mostrando que ganó, sin avisarle al anfitrión.
+   *
+   * Con cartón físico, antes de que suenen canciones suficientes para completar
+   * uno se rechaza sin avisar: la música no se detiene.
    */
   @SubscribeMessage('bingo')
-  async handleBingo(
-    @ConnectedSocket() client: Socket,
-  ): Promise<{ ok: boolean }> {
+  async handleBingo(@ConnectedSocket() client: Socket): Promise<BingoAck> {
     const player = await this.findCaller(client);
 
     if (!player) {
@@ -174,6 +182,10 @@ export class BingoGateway implements OnGatewayInit, OnGatewayConnection {
 
     if (player.isWinner) {
       return { ok: true };
+    }
+
+    if (!player.canCallBingo) {
+      return { ok: false, reason: 'too-early' };
     }
 
     const { roomId, id, name, cardType } = player;
