@@ -18,6 +18,7 @@ import { PlayerGuard, type PlayerRequest } from '../auth/guards/player.guard';
 import { BingoGateway } from './bingo.gateway';
 import {
   BingoService,
+  type BingoVerification,
   type GameSongs,
   type PlayerCard,
   type PlayerSummary,
@@ -26,6 +27,7 @@ import {
 } from './bingo.service';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { UpdatePlaybackDto } from './dto/update-playback.dto';
+import { VerifyBingoDto } from './dto/verify-bingo.dto';
 
 @Controller('bingo')
 export class BingoController {
@@ -102,6 +104,18 @@ export class BingoController {
       dto,
     );
     this.gateway.notifyPlaybackChanged(id, playback);
+  }
+
+  // Es un POST por el cuerpo, pero no crea ni cambia nada: por eso el 200.
+  @Post(':id/verify')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  verifyBingo(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() { playerId }: VerifyBingoDto,
+  ): Promise<BingoVerification> {
+    return this.bingo.verifyBingo(request.user._id.toString(), id, playerId);
   }
 
   // Las canciones del cartón del jugador, en el orden en que se muestran.

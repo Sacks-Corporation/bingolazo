@@ -1,6 +1,7 @@
 export { appUrl } from './appUrl';
 export { DURATIONS, MAX_INTERVAL, MIN_INTERVAL, SIZES } from './gameSettings';
 export { getSongTitle } from './songTitle';
+export { useBingoCalled } from './useBingoCalled';
 export { useCountdownBeep } from './useCountdownBeep';
 export { useCreateRoom } from './useCreateRoom';
 export { useFragmentPlayer } from './useFragmentPlayer';
@@ -10,3 +11,4 @@ export { usePlayers } from './usePlayers';
 export { useRoom } from './useRoom';
 export { useSavePlayback } from './useSavePlayback';
 export { useStartGame } from './useStartGame';
+export { useVerifyBingo } from './useVerifyBingo';

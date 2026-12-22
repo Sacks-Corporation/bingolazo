@@ -3,6 +3,7 @@ import { AuthRoute } from '../components/AuthRoute';
 import { GamePage } from '../pages/GamePage';
 import { GameRoomSetupPage } from '../pages/GameRoomSetupPage';
 import { GameSetupPage } from '../pages/GameSetupPage';
+import { GameVerifyPage } from '../pages/GameVerifyPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { PATHS } from './paths';
@@ -17,6 +18,7 @@ export const router = createHashRouter([
       { path: PATHS.gameSetup, element: <GameSetupPage /> },
       { path: PATHS.gameRoomSetup, element: <GameRoomSetupPage /> },
       { path: PATHS.game, element: <GamePage /> },
+      { path: PATHS.gameVerify, element: <GameVerifyPage /> },
     ],
   },
   {

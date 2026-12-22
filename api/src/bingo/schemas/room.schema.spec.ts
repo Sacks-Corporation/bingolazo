@@ -90,7 +90,13 @@ describe('RoomSchema', () => {
       status: 'playing',
       songs: [{ videoId: 'v1', title: 'Jingle Bells', start: 40 }],
       cards: [{ playerId, songs: [0] }],
-      playback: { current: 0, phase: 'playing', isPaused: false, played: [] },
+      playback: {
+        current: 0,
+        phase: 'playing',
+        isPaused: false,
+        elapsed: 0,
+        played: [],
+      },
     };
     const document = new RoomModel({ ...room, game });
 
@@ -124,11 +130,14 @@ describe('RoomSchema', () => {
     ['current', undefined],
     ['phase', 'otra'],
     ['isPaused', undefined],
+    ['elapsed', undefined],
+    ['elapsed', -1],
   ])('rechaza game.playback.%s = %j', async (field, value) => {
     const playback = {
       current: 0,
       phase: 'playing',
       isPaused: false,
+      elapsed: 0,
       played: [],
       [field]: value,
     };

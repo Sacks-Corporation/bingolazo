@@ -57,6 +57,10 @@ export class Playback {
   @Prop({ required: true })
   isPaused!: boolean;
 
+  // Segundos que van del fragmento o del intervalo, según `phase`.
+  @Prop({ required: true, min: 0 })
+  elapsed!: number;
+
   // Posiciones de las canciones ya reveladas, en el orden en que se revelaron.
   @Prop({ type: [Number], required: true })
   played!: number[];

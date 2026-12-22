@@ -315,6 +315,7 @@ describe('Bingo (e2e)', () => {
         current: 0,
         phase: 'playing',
         isPaused: false,
+        elapsed: 0,
         played: [],
       });
       expect(update.$set['game.cards']).toEqual([
@@ -378,6 +379,7 @@ describe('Bingo (e2e)', () => {
       current: 1,
       phase: 'interval',
       isPaused: false,
+      elapsed: 2.5,
       played: [0, 1],
     };
     const query = (room: object | null) => ({
@@ -425,6 +427,14 @@ describe('Bingo (e2e)', () => {
       });
     });
 
+    it('PUT playback guarda elapsed en 0 si no se manda', async () => {
+      await putPlayback({ ...playback, elapsed: undefined }).expect(204);
+
+      expect(roomModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+        $set: { 'game.playback': { ...playback, elapsed: 0 } },
+      });
+    });
+
     it.each([
       ['sin current', { current: undefined }],
       ['con current negativo', { current: -1 }],
@@ -432,6 +442,10 @@ describe('Bingo (e2e)', () => {
       ['con current fuera de la lista', { current: 2 }],
       ['con una phase que no existe', { phase: 'loading' }],
       ['con isPaused como texto', { isPaused: 'false' }],
+      ['con elapsed negativo', { elapsed: -1 }],
+      ['con elapsed mayor a lo que dura un fragmento', { elapsed: 61 }],
+      ['con elapsed como texto', { elapsed: '5' }],
+      ['con elapsed nulo', { elapsed: null }],
       ['sin played', { played: undefined }],
       ['con played que no es una lista', { played: 1 }],
       ['con played repetidos', { played: [0, 0] }],
@@ -475,6 +489,128 @@ describe('Bingo (e2e)', () => {
       await getGameSongs('no-es-un-id').expect(404);
       await putPlayback(playback, 'no-es-un-id').expect(404);
       expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /bingo/:id/verify', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const findRoom = (
+      { played = [0, 1], status = 'playing' } = {},
+      cardType = 'digital',
+    ) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: () =>
+            Promise.resolve({
+              _id: roomId,
+              hostId: user._id,
+              players: [{ _id: playerId, name: 'Tomi', cardType }],
+              game: {
+                ...body,
+                status,
+                songs: [
+                  { videoId: 'v1', title: 'Tema 1', start: 40 },
+                  { videoId: 'v2', title: 'Tema 2', start: 55 },
+                ],
+                cards: [{ playerId, songs: [1, 0] }],
+                playback: {
+                  current: 1,
+                  phase: 'interval',
+                  isPaused: true,
+                  played,
+                },
+              },
+            }),
+        }),
+      });
+    const verify = (
+      payload: object = { playerId: playerId.toString() },
+      id = roomId.toString(),
+    ) =>
+      request(app.getHttpServer())
+        .post(`/bingo/${id}/verify`)
+        .set('Authorization', authorization)
+        .send(payload);
+
+    it('responde 200 con isValid: true si sonó todo el cartón', async () => {
+      findRoom();
+
+      const response = await verify().expect(200);
+
+      expect(response.body).toEqual({
+        isValid: true,
+        song: 2,
+        player: { id: playerId.toString(), name: 'Tomi', cardType: 'digital' },
+        card: {
+          number: 1,
+          size: 4,
+          songs: [
+            { id: 'v2', title: 'Tema 2', isPlayed: true },
+            { id: 'v1', title: 'Tema 1', isPlayed: true },
+          ],
+        },
+      });
+    });
+
+    it('responde 200 con isValid: false si alguna no sonó', async () => {
+      findRoom({ played: [1] });
+
+      const response = await verify().expect(200);
+
+      expect(response.body).toMatchObject({
+        isValid: false,
+        card: {
+          songs: [
+            { id: 'v2', isPlayed: true },
+            { id: 'v1', isPlayed: false },
+          ],
+        },
+      });
+    });
+
+    it('responde 401 sin sesión', async () => {
+      await request(app.getHttpServer())
+        .post(`/bingo/${roomId.toString()}/verify`)
+        .send({ playerId: playerId.toString() })
+        .expect(401);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['sin playerId', {}],
+      ['con un playerId inválido', { playerId: 'no-es-un-id' }],
+      [
+        'con una propiedad extra',
+        { playerId: playerId.toString(), isValid: true },
+      ],
+    ])('responde 400 %s', async (_name, payload) => {
+      await verify(payload).expect(400);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si la sala no existe o el jugador no está en ella', async () => {
+      await verify(undefined, 'no-es-un-id').expect(404);
+
+      findRoom();
+      await verify({ playerId: new Types.ObjectId().toString() }).expect(404);
+
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(null) }),
+      });
+      await verify().expect(404);
+    });
+
+    it('responde 409 si la partida no está en juego', async () => {
+      findRoom({ status: 'waiting' });
+
+      await verify().expect(409);
+    });
+
+    it('responde 422 si el jugador tiene cartón físico', async () => {
+      findRoom({}, 'physical');
+
+      await verify().expect(422);
     });
   });
 

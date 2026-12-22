@@ -57,12 +57,19 @@ export interface PlayerJoinedEvent {
   player: Player;
 }
 
+/** Lo que avisa la API cuando un jugador canta bingo. */
+export interface BingoCalledEvent {
+  roomId: string;
+  player: Player;
+}
+
 export interface JoinRoomResponse {
   ok: boolean;
 }
 
 export interface ServerToClientEvents {
   'player-joined': (event: PlayerJoinedEvent) => void;
+  'bingo-called': (event: BingoCalledEvent) => void;
 }
 
 export interface ClientToServerEvents {
@@ -88,6 +95,8 @@ export interface Playback {
   current: number;
   phase: PlaybackPhase;
   isPaused: boolean;
+  /** Segundos que van del fragmento o del intervalo, según `phase`. */
+  elapsed: number;
   /** Posiciones de las canciones ya reveladas, en el orden en que salieron. */
   played: number[];
 }
@@ -105,6 +114,30 @@ export interface GameSongs {
 export type GameSongsState =
   | { status: 'loading' | 'notFound' | 'notStarted' | 'error' }
   | { status: 'ready'; game: GameSongs };
+
+/** Una canción del cartón que se está verificando. */
+export interface VerifiedSong {
+  /** Id del video de YouTube. */
+  id: string;
+  title: string;
+  isPlayed: boolean;
+}
+
+/** El cartón de quien cantó bingo comparado con lo que ya sonó. */
+export interface BingoVerification {
+  isValid: boolean;
+  /** Número de la canción en la que está la partida, desde 1. */
+  song: number;
+  player: Player;
+  /** `size` × `size` canciones, fila por fila. */
+  card: { number: number; size: GameSize; songs: VerifiedSong[] };
+}
+
+/** `rejected`: la API no puede verificarlo y reintentar no lo cambia. */
+export type VerificationState =
+  | { status: 'loading' | 'error' }
+  | { status: 'rejected'; message: string }
+  | { status: 'ready'; verification: BingoVerification };
 
 /** `loading`: se pidió la canción y todavía no empezó a sonar. */
 export type FragmentPhase = 'loading' | PlaybackPhase | 'error';

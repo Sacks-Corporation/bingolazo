@@ -8,7 +8,7 @@ import type { YoutubePlayer } from '../../types/youtube';
 import { loadYoutubeApi } from '../youtube';
 
 const TICK_MS = 100;
-/** Lo que puede retroceder el video hasta el keyframe anterior a `start`. */
+/** Lo que puede retroceder el video hasta el keyframe anterior a donde arranca. */
 const EARLY_TOLERANCE_S = 3;
 /** Recién pedido un video, el reproductor puede seguir informando el anterior. */
 const SETTLE_MS = 500;
@@ -29,6 +29,11 @@ export function createFragmentPlayer(
   { songs, duration, interval, playback }: GameSongs,
   save: (playback: Playback) => void,
 ) {
+  // Desde qué segundo del fragmento suena la canción actual: no es 0 si se
+  // retoma una que se había cortado. Al menos le queda uno: si no, el video
+  // arrancaría ya terminado.
+  let resumeAt =
+    playback.phase === 'playing' ? Math.min(playback.elapsed, duration - 1) : 0;
   let state: FragmentState = {
     current: playback.current,
     phase: playback.phase === 'playing' ? 'loading' : playback.phase,
@@ -36,12 +41,19 @@ export function createFragmentPlayer(
     isAutoplayBlocked: false,
     isPlayerReady: false,
     played: playback.played,
-    remaining: duration,
-    intervalLeft: interval * 1000,
+    remaining: Math.ceil(duration - resumeAt),
+    intervalLeft:
+      playback.phase === 'interval'
+        ? Math.max(0, interval - playback.elapsed) * 1000
+        : interval * 1000,
   };
   // Lo último que se guardó como canción actual: una que todavía no sonó, o que
   // falla, no se guarda.
-  let confirmed = { current: playback.current, phase: playback.phase };
+  let confirmed = {
+    current: playback.current,
+    phase: playback.phase,
+    elapsed: playback.elapsed,
+  };
   const listeners = new Set<() => void>();
 
   let container: HTMLElement | null = null;
@@ -68,11 +80,26 @@ export function createFragmentPlayer(
     listeners.forEach((listener) => listener());
   };
 
+  // Mientras carga una canción vale lo último que se guardó.
+  const getElapsed = () => {
+    let elapsed = confirmed.elapsed;
+
+    if (state.phase === 'interval') {
+      elapsed = interval - state.intervalLeft / 1000;
+    } else if (state.phase === 'playing' && player) {
+      elapsed = player.getCurrentTime() - songs[state.current].start;
+    }
+
+    return Math.round(Math.min(Math.max(elapsed, 0), duration) * 10) / 10;
+  };
+
   const persist = (phase?: PlaybackPhase) => {
     if (phase === 'finished') {
-      confirmed = { ...confirmed, phase };
+      confirmed = { ...confirmed, phase, elapsed: 0 };
     } else if (phase) {
-      confirmed = { current: state.current, phase };
+      confirmed = { current: state.current, phase, elapsed: getElapsed() };
+    } else {
+      confirmed = { ...confirmed, elapsed: getElapsed() };
     }
 
     save({ ...confirmed, isPaused: state.isPaused, played: state.played });
@@ -91,7 +118,7 @@ export function createFragmentPlayer(
 
     player.loadVideoById({
       videoId: id,
-      startSeconds: start,
+      startSeconds: start + resumeAt,
       // Solo de respaldo: el fragmento se corta por la posición del video.
       endSeconds: start + duration + 2,
     });
@@ -107,6 +134,7 @@ export function createFragmentPlayer(
   const goTo = (current: number) => {
     stop();
     loadingFor = 0;
+    resumeAt = 0;
     set({
       current,
       phase: 'loading',
@@ -221,8 +249,8 @@ export function createFragmentPlayer(
     const { start } = songs[state.current];
     const position = player.getCurrentTime();
 
-    // Muy antes de `start` es un anuncio o el video anterior.
-    if (position < start - EARLY_TOLERANCE_S) {
+    // Muy antes de donde arranca es un anuncio o el video anterior.
+    if (position < start + resumeAt - EARLY_TOLERANCE_S) {
       return;
     }
 
@@ -394,6 +422,28 @@ export function createFragmentPlayer(
     set({ isPlayerReady: false });
   };
 
+  const togglePause = () => {
+    if (state.phase === 'finished' || state.phase === 'error') {
+      return;
+    }
+
+    const isPaused = !state.isPaused;
+    set({ isPaused, isAutoplayBlocked: false });
+
+    if (isFragment()) {
+      if (isPaused) {
+        player?.pauseVideo();
+      } else if (isLoaded) {
+        // En el mismo clic: así vale como gesto para que arranque el audio.
+        player?.playVideo();
+      } else {
+        load();
+      }
+    }
+
+    persist();
+  };
+
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -418,31 +468,25 @@ export function createFragmentPlayer(
         container = null;
 
         if (state.phase === 'playing') {
-          set({ phase: 'loading', remaining: duration });
+          set({ phase: 'loading', remaining: Math.ceil(duration - resumeAt) });
         }
       };
     },
 
-    togglePause() {
-      if (state.phase === 'finished' || state.phase === 'error') {
-        return;
+    togglePause,
+
+    /** Pausa la partida. Si ya estaba detenida no cambia nada. */
+    pause() {
+      if (!state.isPaused) {
+        togglePause();
       }
+    },
 
-      const isPaused = !state.isPaused;
-      set({ isPaused, isAutoplayBlocked: false });
-
-      if (isFragment()) {
-        if (isPaused) {
-          player?.pauseVideo();
-        } else if (isLoaded) {
-          // En el mismo clic: así vale como gesto para que arranque el audio.
-          player?.playVideo();
-        } else {
-          load();
-        }
+    /** Saca la pausa. Si no estaba en pausa no cambia nada. */
+    resume() {
+      if (state.isPaused) {
+        togglePause();
       }
-
-      persist();
     },
 
     next() {

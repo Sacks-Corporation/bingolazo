@@ -1,9 +1,18 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import {
   getSongTitle,
+  useBingoCalled,
   useFragmentPlayer,
   useSavePlayback,
 } from '../../../hooks/bingo';
-import type { GameSongs } from '../../../types/bingo';
+import {
+  gamePath,
+  gameVerifyPath,
+  type GameState,
+  type GameVerifyState,
+} from '../../../router/paths';
+import type { GameSongs, Player } from '../../../types/bingo';
 import { GameSession } from './GameSession';
 
 interface GameSessionContainerProps {
@@ -15,7 +24,11 @@ export function GameSessionContainer({
   roomId,
   game,
 }: GameSessionContainerProps) {
-  const save = useSavePlayback(roomId);
+  const navigate = useNavigate();
+  const { state: locationState } = useLocation();
+  const shouldResume =
+    (locationState as GameState | null)?.shouldResume === true;
+  const { save, settle } = useSavePlayback(roomId);
   const {
     playerRef,
     current,
@@ -28,12 +41,43 @@ export function GameSessionContainer({
     canGoBack,
     canGoNext,
     togglePause,
+    pause,
+    resume,
     next,
     previous,
     retry,
   } = useFragmentPlayer(game, save);
   const { songs, duration, interval } = game;
   const isInterval = phase === 'interval';
+  // Si dos jugadores cantan casi a la vez, se verifica al primero.
+  const isLeaving = useRef(false);
+
+  const handleBingo = useCallback(
+    async (player: Player) => {
+      if (isLeaving.current) {
+        return;
+      }
+
+      isLeaving.current = true;
+      pause();
+      // La API verifica contra el avance guardado: primero tiene que llegar.
+      await settle();
+
+      const state: GameVerifyState = { player };
+      void navigate(gameVerifyPath(roomId), { state });
+    },
+    [navigate, pause, roomId, settle],
+  );
+
+  useBingoCalled(roomId, handleBingo);
+
+  useEffect(() => {
+    if (shouldResume) {
+      resume();
+      // Se borra para que recargar la página no saque una pausa posterior.
+      void navigate(gamePath(roomId), { replace: true, state: null });
+    }
+  }, [navigate, resume, roomId, shouldResume]);
 
   // La más nueva arriba. La que está sonando solo aparece si ya había sonado.
   const playedSongs = [...played].reverse().map((position) => ({

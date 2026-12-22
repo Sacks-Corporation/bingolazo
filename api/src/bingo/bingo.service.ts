@@ -81,6 +81,18 @@ export interface PlayerCard {
   songs: CardSong[];
 }
 
+/** El resultado de comparar el cartón de un jugador con lo que ya sonó. */
+export interface BingoVerification {
+  /** Si ya sonaron todas las canciones del cartón. */
+  isValid: boolean;
+  /** Número de la canción en la que está la partida, desde 1. */
+  song: number;
+  player: PlayerSummary;
+  card: Omit<PlayerCard, 'songs'> & {
+    songs: (CardSong & { isPlayed: boolean })[];
+  };
+}
+
 /** Lo mínimo para mostrar la sala de espera. */
 export interface RoomSummary {
   code: string;
@@ -108,10 +120,11 @@ function toPlayback(playback: Playback | undefined): Playback {
     current = 0,
     phase = 'playing',
     isPaused = false,
+    elapsed = 0,
     played = [],
   } = playback ?? {};
 
-  return { current, phase, isPaused, played: [...played] };
+  return { current, phase, isPaused, elapsed, played: [...played] };
 }
 
 function toPlaybackEvent(
@@ -121,7 +134,13 @@ function toPlaybackEvent(
   return { song: current + 1, total, phase, isPaused };
 }
 
-// Los endpoints del avance solo sirven con la partida en juego.
+// La canción que está sonando también cuenta: el jugador la puede reconocer y
+// completar su cartón antes de que se revele y pase a `played`.
+function getSoundedSongs({ current, phase, played }: Playback): Set<number> {
+  return new Set(phase === 'playing' ? [...played, current] : played);
+}
+
+// Los endpoints del avance y la verificación solo sirven con la partida en juego.
 function assertPlaying(status: GameStatus): void {
   if (status === 'waiting') {
     throw new ConflictException('La partida todavía no empezó.');
@@ -356,6 +375,60 @@ export class BingoService {
     }
 
     return toPlaybackEvent(playback, songs.length);
+  }
+
+  /**
+   * Comprueba el bingo de un jugador con cartón digital: que ya hayan sonado
+   * todas las canciones de su cartón. En `app` solo se canta bingo con el
+   * cartón completo, así que las marcadas son todas las que tiene asignadas.
+   */
+  async verifyBingo(
+    hostId: string,
+    roomId: string,
+    playerId: string,
+  ): Promise<BingoVerification> {
+    const room = await this.findHostRoom(hostId, roomId);
+
+    if (!room) {
+      throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+
+    const { status, size, songs = [], cards = [] } = room.game;
+
+    assertPlaying(status);
+
+    const player = room.players.find(({ _id }) => _id.equals(playerId));
+
+    if (!player) {
+      throw new NotFoundException('El jugador no está en la sala.');
+    }
+
+    if (player.cardType !== 'digital') {
+      throw new UnprocessableEntityException(
+        'Por ahora solo se pueden verificar cartones digitales.',
+      );
+    }
+
+    const index = cards.findIndex((card) => card.playerId.equals(playerId));
+
+    if (index < 0) {
+      throw new ConflictException('El jugador todavía no tiene un cartón.');
+    }
+
+    const playback = toPlayback(room.game.playback);
+    const sounded = getSoundedSongs(playback);
+    const cardSongs = cards[index].songs.map((position) => ({
+      id: songs[position].videoId,
+      title: songs[position].title,
+      isPlayed: sounded.has(position),
+    }));
+
+    return {
+      isValid: cardSongs.every(({ isPlayed }) => isPlayed),
+      song: playback.current + 1,
+      player: toPlayerSummary(player),
+      card: { number: index + 1, size, songs: cardSongs },
+    };
   }
 
   /** Por dónde va la partida de una sala, o `null` si no está en juego. */

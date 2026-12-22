@@ -28,6 +28,8 @@ export function useFragmentPlayer(
     canGoBack,
     canGoNext: state.isPlayerReady,
     togglePause: player.togglePause,
+    pause: player.pause,
+    resume: player.resume,
     next: player.next,
     previous: player.previous,
     retry: player.retry,

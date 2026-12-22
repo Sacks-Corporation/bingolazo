@@ -364,6 +364,7 @@ describe('BingoService', () => {
         current: 0,
         phase: 'playing',
         isPaused: false,
+        elapsed: 0,
         played: [],
       });
       const cards = set['game.cards'] as {
@@ -575,6 +576,7 @@ describe('BingoService', () => {
       current: 1,
       phase: 'interval' as const,
       isPaused: true,
+      elapsed: 2.5,
       played: [0, 1],
     };
     const query = (result: object | null) => ({
@@ -621,6 +623,7 @@ describe('BingoService', () => {
           current: 0,
           phase: 'playing',
           isPaused: false,
+          elapsed: 0,
           played: [],
         },
       });
@@ -708,6 +711,155 @@ describe('BingoService', () => {
     it('no consulta la base si el id no es válido', async () => {
       await expect(service.getPlaybackEvent('no-es-un-id')).resolves.toBeNull();
       expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('verifyBingo', () => {
+    const roomId = new Types.ObjectId();
+    const playerId = new Types.ObjectId();
+    const songs = Array.from({ length: 12 }, (_, i) => ({
+      videoId: `video-${i}`,
+      title: `Tema ${i}`,
+      start: 0,
+    }));
+    const otherCard = {
+      playerId: new Types.ObjectId(),
+      songs: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    const ownCard = { playerId, songs: [10, 9, 8, 7, 6, 5, 4, 3, 2] };
+    const findRoom = (
+      game: object = {},
+      players: object[] = [
+        { _id: playerId, name: 'Tomi', cardType: 'digital' },
+      ],
+    ) =>
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: () =>
+            Promise.resolve({
+              _id: roomId,
+              players,
+              game: {
+                status: 'playing',
+                size: 3,
+                songs,
+                cards: [otherCard, ownCard],
+                ...game,
+              },
+            }),
+        }),
+      });
+    const playback = (current: number, phase: string, played: number[]) => ({
+      current,
+      phase,
+      isPaused: true,
+      played,
+    });
+    const verify = (id = playerId.toString()) =>
+      service.verifyBingo(hostId, roomId.toString(), id);
+
+    it('es válido si ya sonaron todas las canciones del cartón', async () => {
+      findRoom({
+        playback: playback(
+          10,
+          'interval',
+          Array.from({ length: 11 }, (_, i) => i),
+        ),
+      });
+
+      await expect(verify()).resolves.toEqual({
+        isValid: true,
+        song: 11,
+        player: { id: playerId.toString(), name: 'Tomi', cardType: 'digital' },
+        card: {
+          number: 2,
+          size: 3,
+          songs: ownCard.songs.map((i) => ({
+            id: `video-${i}`,
+            title: `Tema ${i}`,
+            isPlayed: true,
+          })),
+        },
+      });
+      expect(roomModel.findOne).toHaveBeenCalledWith({
+        _id: roomId,
+        hostId: new Types.ObjectId(hostId),
+      });
+    });
+
+    it('cuenta la canción que está sonando aunque no se haya revelado', async () => {
+      findRoom({
+        playback: playback(10, 'playing', [2, 3, 4, 5, 6, 7, 8, 9]),
+      });
+
+      await expect(verify()).resolves.toMatchObject({ isValid: true });
+    });
+
+    it('no es válido y marca cuáles faltan si alguna no sonó', async () => {
+      // La 9 y la 7 no salieron: por ejemplo, si sus videos fallaron.
+      findRoom({ playback: playback(10, 'interval', [2, 3, 4, 5, 6, 8, 10]) });
+
+      const { isValid, card } = await verify();
+
+      expect(isValid).toBe(false);
+      expect(
+        card.songs.filter(({ isPlayed }) => !isPlayed).map(({ id }) => id),
+      ).toEqual(['video-9', 'video-7']);
+    });
+
+    it('no es válido si la partida no tiene avance guardado', async () => {
+      findRoom();
+
+      await expect(verify()).resolves.toMatchObject({
+        isValid: false,
+        song: 1,
+      });
+    });
+
+    it('responde 404 si la sala no existe o es ajena', async () => {
+      roomModel.findOne.mockReturnValue({
+        lean: () => ({ exec: () => Promise.resolve(null) }),
+      });
+
+      await expect(verify()).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('responde 404 sin consultar la base si el id de la sala no es válido', async () => {
+      await expect(
+        service.verifyBingo(hostId, 'no-es-un-id', playerId.toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(roomModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si el jugador no está en la sala', async () => {
+      findRoom();
+
+      await expect(
+        verify(new Types.ObjectId().toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it.each(['waiting', 'finished'])(
+      'responde 409 si la partida está en %s',
+      async (status) => {
+        findRoom({ status });
+
+        await expect(verify()).rejects.toBeInstanceOf(ConflictException);
+      },
+    );
+
+    it('responde 409 si el jugador todavía no tiene cartón', async () => {
+      findRoom({ cards: [otherCard] });
+
+      await expect(verify()).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('responde 422 si juega con cartón físico', async () => {
+      findRoom({}, [{ _id: playerId, name: 'Rosa', cardType: 'physical' }]);
+
+      await expect(verify()).rejects.toBeInstanceOf(
+        UnprocessableEntityException,
+      );
     });
   });
 

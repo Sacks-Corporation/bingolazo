@@ -9,20 +9,14 @@ interface SaveQueue {
   roomId: string;
   /** Lo último que falta mandar. */
   pending: Playback | null;
-  isSending: boolean;
+  /** El envío en curso; `null` si no hay. No falla nunca. */
+  sending: Promise<void> | null;
   /** false al salir de la pantalla: ya no se reintenta. */
   isActive: boolean;
   retryTimer?: ReturnType<typeof setTimeout>;
 }
 
-async function flush(queue: SaveQueue): Promise<void> {
-  if (queue.isSending) {
-    return;
-  }
-
-  clearTimeout(queue.retryTimer);
-  queue.isSending = true;
-
+async function send(queue: SaveQueue): Promise<void> {
   while (queue.pending) {
     const playback = queue.pending;
     queue.pending = null;
@@ -33,32 +27,42 @@ async function flush(queue: SaveQueue): Promise<void> {
       if (queue.isActive && isRetryable(error)) {
         // Si mientras tanto llegó uno más nuevo, se reintenta con ese.
         queue.pending ??= playback;
-        queue.retryTimer = setTimeout(() => void flush(queue), RETRY_DELAY_MS);
+        queue.retryTimer = setTimeout(() => flush(queue), RETRY_DELAY_MS);
         break;
       }
     }
   }
 
-  queue.isSending = false;
+  queue.sending = null;
+}
+
+function flush(queue: SaveQueue): void {
+  if (queue.sending || !queue.pending) {
+    return;
+  }
+
+  clearTimeout(queue.retryTimer);
+  queue.sending = send(queue);
 }
 
 /**
  * Guarda en la API por dónde va la partida, de a un pedido por vez: si hay
  * cambios mientras uno está en curso, después se manda solo el último. Las
  * fallas no se informan: la música sigue y el próximo pedido lo corrige.
+ * `settle` espera a que termine el envío en curso, haya salido bien o no.
  */
 export function useSavePlayback(roomId: string) {
   const queueRef = useRef<SaveQueue>({
     roomId,
     pending: null,
-    isSending: false,
+    sending: null,
     isActive: true,
   });
 
   useEffect(() => {
     const queue = queueRef.current;
     queue.isActive = true;
-    void flush(queue);
+    flush(queue);
 
     return () => {
       queue.isActive = false;
@@ -66,8 +70,15 @@ export function useSavePlayback(roomId: string) {
     };
   }, []);
 
-  return useCallback((playback: Playback) => {
+  const save = useCallback((playback: Playback) => {
     queueRef.current.pending = playback;
-    void flush(queueRef.current);
+    flush(queueRef.current);
   }, []);
+
+  const settle = useCallback(
+    () => queueRef.current.sending ?? Promise.resolve(),
+    [],
+  );
+
+  return { save, settle };
 }

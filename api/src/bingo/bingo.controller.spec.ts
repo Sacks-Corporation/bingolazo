@@ -17,6 +17,7 @@ describe('BingoController', () => {
     getCard: vi.fn(),
     getGameSongs: vi.fn(),
     savePlayback: vi.fn(),
+    verifyBingo: vi.fn(),
   };
   const gateway = {
     notifyGameStarted: vi.fn(),
@@ -169,6 +170,7 @@ describe('BingoController', () => {
       current: 0,
       phase: 'playing' as const,
       isPaused: false,
+      elapsed: 0,
       played: [],
     };
     bingo.savePlayback.mockResolvedValue(playbackEvent);
@@ -186,6 +188,34 @@ describe('BingoController', () => {
     );
   });
 
+  it('verifica el bingo de un jugador en una sala del usuario de la sesión', async () => {
+    const id = new Types.ObjectId();
+    const verification = { isValid: true };
+    bingo.verifyBingo.mockResolvedValue(verification);
+
+    await expect(
+      controller.verifyBingo(authenticated(id), 'room-1', {
+        playerId: 'player-1',
+      }),
+    ).resolves.toBe(verification);
+    expect(bingo.verifyBingo).toHaveBeenCalledWith(
+      id.toString(),
+      'room-1',
+      'player-1',
+    );
+  });
+
+  it('propaga el error si no se pudo verificar', async () => {
+    const error = new Error('409');
+    bingo.verifyBingo.mockRejectedValue(error);
+
+    await expect(
+      controller.verifyBingo(authenticated(new Types.ObjectId()), 'room-1', {
+        playerId: 'player-1',
+      }),
+    ).rejects.toBe(error);
+  });
+
   it('no avisa a los jugadores si no se pudo guardar el avance', async () => {
     const error = new Error('409');
     bingo.savePlayback.mockRejectedValue(error);
@@ -195,6 +225,7 @@ describe('BingoController', () => {
         current: 0,
         phase: 'playing',
         isPaused: false,
+        elapsed: 0,
         played: [],
       }),
     ).rejects.toBe(error);

@@ -1,4 +1,5 @@
 import type {
+  BingoVerification,
   GameSetup,
   GameSongs,
   Playback,
@@ -40,6 +41,18 @@ export async function getPlayers(id: string): Promise<Player[]> {
 export async function getGameSongs(id: string): Promise<GameSongs> {
   const { data } = await api.get<GameSongs>(
     `/bingo/rooms/${encodeURIComponent(id)}/songs`,
+  );
+
+  return data;
+}
+
+export async function verifyBingo(
+  id: string,
+  playerId: string,
+): Promise<BingoVerification> {
+  const { data } = await api.post<BingoVerification>(
+    `/bingo/${encodeURIComponent(id)}/verify`,
+    { playerId },
   );
 
   return data;
