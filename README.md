@@ -41,10 +41,13 @@ Puertos fijos (si están ocupados, el arranque falla):
 
 ## Publicación
 
-El deploy todavía no está hecho (GitHub Actions y Render quedan para otras tareas). Las URLs previstas son:
+Todo se publica desde `main`: `web/` y `app/` en GitHub Pages y `api/` en Render.
 
 - web: `https://sacks-corporation.github.io/bingolazo/web/`
 - app: `https://sacks-corporation.github.io/bingolazo/app/`
+- api: `https://bingolazo.onrender.com`
+
+`.github/workflows/deploy-pages.yml` compila y publica `web/` y `app/` con cada push a `main` que los toque, o a mano desde Actions. `VITE_API_URL` y `VITE_GOOGLE_CLIENT_ID` salen de las variables de Actions del repositorio (son públicas, quedan en el código compilado) y `VITE_APP_URL` está fija en el workflow. Si cambia una variable hay que volver a correr el workflow.
 
 Al compilar y en `vite preview`, cada cliente usa como `base` de Vite `/bingolazo/web/` o `/bingolazo/app/`; en desarrollo, `/`. GitHub Pages no reenvía las rutas profundas a `index.html`: por eso los dos generan al compilar un `.html` por cada ruta de su `src/router/paths.ts` (`login.html` responde en `.../web/login` y `register.html`, en `.../app/register`). Las rutas no llevan parámetros: en `web/` el id de la sala va en la query. Una dirección que no existe muestra el 404 de GitHub.
 
@@ -58,7 +61,7 @@ npm run build:api
 npm run start:api           # node dist/main
 ```
 
-Ruta de health check: `/health` (responde `{ "status": "ok" }`; solo indica que el proceso está vivo, no consulta MongoDB). Definir `CORS_ORIGINS`, las variables `MONGODB_*` y las de ingreso con Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` y `JWT_SECRET`) en el servicio. `CORS_ORIGINS` ya incluye por defecto `https://sacks-corporation.github.io`, el origen de GitHub Pages.
+Ruta de health check: `/health` (responde `{ "status": "ok" }`; solo indica que el proceso está vivo, no consulta MongoDB). Definir `NODE_VERSION` (la de `.nvmrc`), `CORS_ORIGINS`, las variables `MONGODB_*` y las de ingreso con Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` y `JWT_SECRET`) en el servicio. `CORS_ORIGINS` ya incluye por defecto `https://sacks-corporation.github.io`, el origen de GitHub Pages.
 
 ## Conexión con la API
 
